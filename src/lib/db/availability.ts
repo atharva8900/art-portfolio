@@ -18,6 +18,7 @@ export interface AvailabilityData {
     is_booked: boolean;
     cooldown_active: boolean;
     cooldown_reopen_date?: string | null;
+    closure_source?: 'manual' | 'cooldown' | 'capacity' | 'none';
 }
 
 // Default state used if database query fails or table is empty
@@ -61,19 +62,38 @@ export async function getAvailability(): Promise<AvailabilityData> {
         if (error) throw error;
         if (data) {
             let isAccepting = data.is_accepting_commissions;
+            let closureReason: string | undefined = data.closure_reason || undefined;
+            let reopenDateStr: string | undefined = data.reopen_date || undefined;
             cooldownLiftedAt = data.cooldown_lifted_at || null;
             
-            // Auto-reopen logic: If a manual reopen date is set and has passed, override manual closure
+            // Auto-reopen logic: If a manual reopen date is set and has passed, override manual closure and clear stale data
             if (!isAccepting && data.reopen_date) {
                 const reopenDate = new Date(data.reopen_date);
-                if (reopenDate <= new Date()) {
+                if (!Number.isNaN(reopenDate.getTime()) && reopenDate <= new Date()) {
                     isAccepting = true;
+                    closureReason = undefined;
+                    reopenDateStr = undefined;
+                    const nowIso = new Date().toISOString();
+                    const { error: reopenUpdateErr } = await supabaseAdmin
+                        .from('availability')
+                        .update({
+                            is_accepting_commissions: true,
+                            closure_reason: null,
+                            reopen_date: null,
+                            last_updated: nowIso,
+                        })
+                        .eq('id', 1);
+                    if (reopenUpdateErr) {
+                        console.error('Failed to persist auto-reopen in Supabase:', reopenUpdateErr);
+                    } else {
+                        data.last_updated = nowIso;
+                    }
                 }
             }
 
             baseData.is_accepting_commissions = isAccepting;
-            baseData.closure_reason = data.closure_reason || undefined;
-            baseData.reopen_date = data.reopen_date || undefined;
+            baseData.closure_reason = closureReason;
+            baseData.reopen_date = reopenDateStr;
             baseData.last_updated = data.last_updated || new Date().toISOString();
         }
     } catch (error) {
@@ -158,6 +178,7 @@ export async function getAvailability(): Promise<AvailabilityData> {
         return {
             ...baseData,
             status: 'closed',
+            closure_source: 'manual',
             slots_remaining: 0,
             max_slots: 2,
         };
@@ -168,6 +189,7 @@ export async function getAvailability(): Promise<AvailabilityData> {
         return {
             ...baseData,
             status: 'closed',
+            closure_source: 'cooldown',
             is_accepting_commissions: false,
             closure_reason: 'A new commission inquiry is currently under review.',
             reopen_date: cooldownReopenDate || undefined,
@@ -206,6 +228,7 @@ export async function getAvailability(): Promise<AvailabilityData> {
     return {
         ...baseData,
         status: computedStatus,
+        closure_source: computedStatus === 'closed' ? 'capacity' : 'none',
         is_accepting_commissions: computedStatus !== 'closed',
         slots_remaining: totalSlotsRemaining,
         immediate_slots_remaining: immediateSlotsRemaining,

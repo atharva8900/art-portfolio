@@ -7,11 +7,9 @@ import {
     updateCommissionStatus, 
     updateCommissionPayoutStatus, 
     deleteCommission,
-    getActiveWorkloadCount,
     promoteNextInWaitlist,
     type CommissionData
 } from '@/lib/db/commissions';
-import { setAvailability } from '@/lib/db/availability';
 
 import { checkAdminAuth } from '@/lib/auth/admin-auth';
 import { sendCommissionStatusEmail } from '@/lib/api/emails';
@@ -117,16 +115,8 @@ export async function PATCH(request: NextRequest) {
                 if (result) {
                     updatedCommission = result;
 
-                    // Auto-Close/Open based on TOTAL WORKLOAD slots (limit 4)
-                    const activeWorkload = await getActiveWorkloadCount();
-
-                    if (activeWorkload >= 4) {
-                        await setAvailability(false);
-                        console.log(`Active workload: ${activeWorkload}. Auto-closing.`);
-                    } else {
-                        await setAvailability(true);
-                        console.log(`Active workload: ${activeWorkload}. Auto-opening.`);
-                    }
+                    // Capacity auto-close/open is computed dynamically in getAvailability()
+                    // so updating commission status preserves any manual closure settings.
 
                     // --- Auto-Promotion Check ---
                     // Trigger promotion if a slot is freed (rejected/completed)

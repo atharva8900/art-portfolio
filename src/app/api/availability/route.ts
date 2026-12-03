@@ -2,11 +2,17 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAvailability, setAvailability, liftCooldown } from '@/lib/db/availability';
 import { checkAdminAuth } from '@/lib/auth/admin-auth';
 
+export const dynamic = 'force-dynamic';
+
 // GET: Returns the current commission availability
 export async function GET() {
     try {
         const data = await getAvailability();
-        return NextResponse.json(data);
+        return NextResponse.json(data, {
+            headers: {
+                'Cache-Control': 'no-store, max-age=0',
+            },
+        });
     } catch (error) {
         console.error('Error fetching availability:', error);
         return NextResponse.json({ error: 'Failed to fetch status' }, { status: 500 });

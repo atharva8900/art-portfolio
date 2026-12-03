@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Loader2, CheckCircle, Plus, Minus, Lock, Instagram, Clock, Palette, Truck, Hourglass, Info, ChevronDown, Check, Flame, Sparkles, Frame, X, ShieldAlert } from 'lucide-react';
 
 import { calculatePortraitPrice, FRAMING_PRICES, calculatePackagingPrice } from '@/lib/utils/pricing';
-import { SIZE_RUSH_WINDOWS, formatLocalDate, calculateDetailedBackgroundPrice, calculateDetailedClothesPrice } from '@/lib/utils/pricing-shared';
+import { SIZE_RUSH_WINDOWS, formatLocalDate, parseLocalDate, getDateCategory, calculateDetailedBackgroundPrice, calculateDetailedClothesPrice } from '@/lib/utils/pricing-shared';
 import CommissionCalendar from '@/components/forms/CommissionCalendar';
 import { useSession } from 'next-auth/react';
 import { supabase } from '@/lib/supabase/client';
@@ -549,6 +549,17 @@ export default function CommissionForm() {
         setTotalSavings(Math.round(originalTotal - total));
     }, [selectedSize, peopleCount, currentPrices, detailedBackground, detailedClothes, timelapse, framing, offers, neededByDate, queueStartDate]);
 
+    // Clear selected deadline if switching paper size (or queue start) makes it invalid
+    useEffect(() => {
+        if (!neededByDate) return;
+        const target = parseLocalDate(neededByDate);
+        const queueStart = parseLocalDate(queueStartDate || formatLocalDate(new Date()));
+        const info = getDateCategory(target, queueStart, selectedSize as 'A5' | 'A4' | 'A3' | 'A2', isBooked);
+        if (!info.isSelectable) {
+            setNeededByDate('');
+        }
+    }, [selectedSize, queueStartDate, isBooked, neededByDate]);
+
     useEffect(() => {
         const checkStorage = () => {
             if (typeof window === 'undefined') return;
@@ -639,7 +650,7 @@ export default function CommissionForm() {
     useEffect(() => {
         const fetchAvailability = async () => {
             try {
-                const res = await fetch('/api/availability');
+                const res = await fetch('/api/availability', { cache: 'no-store' });
                 if (res.ok) {
                     const data = await res.json();
                     setAvailability(data.is_accepting_commissions);
@@ -1056,10 +1067,10 @@ export default function CommissionForm() {
                         transition={{ delay: 0.2, type: "spring", stiffness: 200 }}
                         className="w-16 h-16 mx-auto bg-foreground/5 border border-foreground/10 rounded-full flex items-center justify-center mb-8"
                     >
-                        <Lock className="w-6 h-6 text-neutral-400" />
+                        <Lock className="w-6 h-6 text-foreground/60" />
                     </motion.div>
 
-                    <h2 className="font-serif text-3xl md:text-4xl text-foreground uppercase tracking-widest mb-6">
+                    <h2 className="font-serif text-2xl sm:text-3xl md:text-4xl text-foreground uppercase tracking-widest mb-6">
                         Commissions Closed
                     </h2>
 
@@ -1071,13 +1082,13 @@ export default function CommissionForm() {
                         <motion.div
                             initial={{ opacity: 0, scale: 0.9 }}
                             animate={{ opacity: 1, scale: 1 }}
-                            className="mb-8 p-4 bg-accent/10 border border-accent/20 rounded-lg text-accent text-sm font-bold uppercase tracking-widest flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2"
+                            className="mb-8 p-4 bg-accent/10 border border-accent/20 rounded-lg text-accent text-xs sm:text-sm font-bold uppercase tracking-widest flex flex-col md:flex-row items-center justify-center gap-1.5 md:gap-2"
                         >
                             <span>Estimated Reopening:</span>
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center justify-center gap-2">
                                 <span>{new Date(reopenDate).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}</span>
                                 <span className="opacity-40 hidden md:block">|</span>
-                                <span className="text-white/90 bg-white/10 px-2 py-0.5 rounded flex items-center gap-1.5">
+                                <span className="text-foreground bg-foreground/10 px-2 py-0.5 rounded flex items-center gap-1.5">
                                     <Clock size={12} className="shrink-0" />
                                     {new Date(reopenDate).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
                                 </span>
@@ -1089,7 +1100,7 @@ export default function CommissionForm() {
                         href="https://instagram.com/atharva_sherlekar_art"
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-3 px-8 py-4 bg-foreground text-background hover:bg-neutral-200 uppercase tracking-widest font-bold text-sm transition-colors rounded-lg"
+                        className="inline-flex items-center gap-3 px-6 sm:px-8 py-4 bg-foreground text-background hover:opacity-85 uppercase tracking-widest font-bold text-xs sm:text-sm transition-opacity rounded-lg"
                     >
                         <Instagram className="w-4 h-4" />
                         <span>Follow for Updates</span>

@@ -162,11 +162,14 @@ export async function POST(request: NextRequest) {
         const isWaitlist = (pendingReviewCount + activeCount) >= 2;
         const commissionStatus = isWaitlist ? 'waitlist' : 'pending';
 
-        // Check 3-Day Submission Cooldown for Active Slots (Waitlist slots are exempt)
+        // Enforce manual closure, capacity closure, and 3-day review cooldown
         const availabilityData = await getAvailability();
-        if (!isWaitlist && availabilityData.cooldown_active) {
+        if (!availabilityData.is_accepting_commissions || availabilityData.status === 'closed') {
+            const closedMessage = availabilityData.closure_source === 'cooldown'
+                ? 'Commission submissions are temporarily paused for 3 days while the artist reviews a recent inquiry.'
+                : (availabilityData.closure_reason || 'Commissions are currently closed. Please check back later.');
             return NextResponse.json({
-                error: 'Commission submissions are temporarily paused for 3 days while the artist reviews a recent inquiry.'
+                error: closedMessage
             }, { status: 403 });
         }
 

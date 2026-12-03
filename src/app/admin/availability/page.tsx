@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Loader2, Lock, Unlock, Power, AlertCircle, Clock, Calendar } from 'lucide-react';
+import { Loader2, Lock, Unlock, Power, AlertCircle, Clock, Calendar, CheckCircle2, ChevronDown, X } from 'lucide-react';
 import { ADMIN_EMAILS } from '@/lib/config/constants';
 import { useSession, signOut } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
@@ -22,8 +22,10 @@ export default function AdminAvailability() {
     const { data: session, status } = useSession();
     const [statusLoading, setStatusLoading] = useState(false);
     const [error, setError] = useState('');
+    const [successMsg, setSuccessMsg] = useState('');
     const [isOpen, setIsOpen] = useState<boolean | null>(null);
-    const [reason, setReason] = useState('');
+    const [closureSource, setClosureSource] = useState<'manual' | 'cooldown' | 'capacity' | 'none'>('none');
+    const [reason, setReason] = useState(PREDEFINED_REASONS[0]);
     const [isCustom, setIsCustom] = useState(false);
     const [showClockPicker, setShowClockPicker] = useState(false);
     const [datePart, setDatePart] = useState('');
@@ -37,35 +39,60 @@ export default function AdminAvailability() {
 
     const router = useRouter();
 
-    // Check status on load (if authenticated)
-    const fetchStatus = async () => {
-        try {
-            const res = await fetch('/api/availability');
-            const data = await res.json();
-            setIsOpen(data.is_accepting_commissions);
-            setCooldownActive(!!data.cooldown_active);
-            setCooldownReopenDate(data.cooldown_reopen_date || null);
-            setQueueStartDate(data.queue_start_date || null);
-            setBookedUntilDate(data.booked_until_date || null);
-            setIsBooked(!!data.is_booked);
-            
+    const applyAvailabilityData = (data: {
+        is_accepting_commissions: boolean;
+        closure_source?: 'manual' | 'cooldown' | 'capacity' | 'none';
+        cooldown_active?: boolean;
+        cooldown_reopen_date?: string | null;
+        queue_start_date?: string | null;
+        booked_until_date?: string | null;
+        is_booked?: boolean;
+        closure_reason?: string;
+        reopen_date?: string;
+        last_updated?: string;
+    }) => {
+        setIsOpen(data.is_accepting_commissions);
+        const source = data.closure_source || (data.is_accepting_commissions ? 'none' : 'manual');
+        setClosureSource(source);
+        setCooldownActive(!!data.cooldown_active);
+        setCooldownReopenDate(data.cooldown_reopen_date || null);
+        setQueueStartDate(data.queue_start_date || null);
+        setBookedUntilDate(data.booked_until_date || null);
+        setIsBooked(!!data.is_booked);
+
+        if (source === 'manual') {
             const loadedReason = data.closure_reason || '';
-            setReason(loadedReason);
-            // If the reason isn't in our predefined list, it's a custom one
-            setIsCustom(loadedReason !== '' && !PREDEFINED_REASONS.includes(loadedReason));
-            
+            const effectiveReason = loadedReason || PREDEFINED_REASONS[0];
+            setReason(effectiveReason);
+            setIsCustom(!PREDEFINED_REASONS.includes(effectiveReason));
+
             if (data.reopen_date) {
                 const date = new Date(data.reopen_date);
                 const tzoffset = date.getTimezoneOffset() * 60000;
                 const localDate = new Date(date.getTime() - tzoffset);
-                
+
                 setDatePart(localDate.toISOString().split('T')[0]);
                 setTimePart(localDate.toISOString().split('T')[1].slice(0, 5));
             } else {
                 setDatePart('');
                 setTimePart('');
             }
-            setLastUpdated(data.last_updated);
+        } else {
+            setReason(PREDEFINED_REASONS[0]);
+            setIsCustom(false);
+            setDatePart('');
+            setTimePart('');
+        }
+
+        setLastUpdated(data.last_updated || null);
+    };
+
+    // Check status on load (if authenticated)
+    const fetchStatus = async () => {
+        try {
+            const res = await fetch('/api/availability');
+            const data = await res.json();
+            applyAvailabilityData(data);
         } catch {
             console.error('Failed to fetch status');
         }
@@ -74,16 +101,23 @@ export default function AdminAvailability() {
     const handleLiftCooldown = async () => {
         setStatusLoading(true);
         setError('');
+        setSuccessMsg('');
         try {
             const res = await fetch('/api/availability', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ action: 'lift_cooldown' }),
             });
+            const data = await res.json();
             if (res.ok) {
-                await fetchStatus();
+                if (data.data) {
+                    applyAvailabilityData(data.data);
+                } else {
+                    await fetchStatus();
+                }
+                setSuccessMsg('3-day review cooldown lifted.');
             } else {
-                setError('Failed to lift cooldown');
+                setError(data.error || 'Failed to lift cooldown');
             }
         } catch {
             setError('Failed to lift cooldown');
@@ -102,8 +136,20 @@ export default function AdminAvailability() {
     }, [isAuthenticated]);
 
     const toggleStatus = async (targetStatus: boolean) => {
-        setStatusLoading(true);
         setError('');
+        setSuccessMsg('');
+
+        if (!targetStatus && !datePart && timePart) {
+            setError('Please select a reopen date along with the time, or clear the time field.');
+            return;
+        }
+
+        const reopenDateIso = !targetStatus && datePart
+            ? new Date(`${datePart}T${timePart || '00:00'}`).toISOString()
+            : null;
+        const effectiveReason = targetStatus ? '' : (reason.trim() || PREDEFINED_REASONS[0]);
+
+        setStatusLoading(true);
 
         try {
             const res = await fetch('/api/availability', {
@@ -111,8 +157,8 @@ export default function AdminAvailability() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ 
                     isOpen: targetStatus,
-                    reason: targetStatus ? '' : reason,
-                    reopenDate: targetStatus ? null : (datePart && timePart ? new Date(`${datePart}T${timePart}`).toISOString() : null)
+                    reason: effectiveReason,
+                    reopenDate: reopenDateIso
                 }),
             });
 
@@ -123,8 +169,26 @@ export default function AdminAvailability() {
                 throw new Error(data.error || 'Failed to update status');
             }
 
-            setIsOpen(targetStatus);
-            setLastUpdated(data.updated);
+            if (data.data) {
+                applyAvailabilityData(data.data);
+                if (targetStatus && !data.data.is_accepting_commissions) {
+                    if (data.data.closure_source === 'cooldown') {
+                        setError('Manual closure cleared, but commissions remain paused by the 3-day cooldown. Click "Lift Cooldown Now" above to reopen immediately.');
+                    } else if (data.data.closure_source === 'capacity') {
+                        setError('Manual closure cleared, but all 4 commission slots are currently full.');
+                    }
+                } else {
+                    setSuccessMsg(
+                        targetStatus
+                            ? 'Commissions are now OPEN.'
+                            : (reopenDateIso ? 'Closure settings and reopen schedule saved.' : 'Closure settings saved.')
+                    );
+                }
+            } else {
+                setIsOpen(targetStatus);
+                setLastUpdated(data.updated);
+                setSuccessMsg('Availability updated.');
+            }
         } catch (error: unknown) {
             const err = error as { message?: string };
             setError(err.message || 'Failed to update status');
@@ -172,10 +236,14 @@ export default function AdminAvailability() {
         );
     }
 
+    const isScheduledInPast = Boolean(
+        !isOpen && datePart && new Date(`${datePart}T${timePart || '00:00'}`).getTime() <= Date.now()
+    );
+
     return (
         <div className="min-h-screen bg-background text-foreground">
             <AdminNav />
-            <div className="max-w-2xl mx-auto space-y-12 p-6 md:p-12 pt-8">
+            <div className="max-w-2xl mx-auto space-y-8 md:space-y-12 p-4 sm:p-6 md:p-12 pt-6 md:pt-8">
 
                 <header className="flex items-center justify-between">
                     <div>
@@ -238,7 +306,7 @@ export default function AdminAvailability() {
                     <motion.div
                         initial={{ opacity: 0, y: 20 }}
                         animate={{ opacity: 1, y: 0 }}
-                        className={`p-8 rounded-2xl border-2 transition-colors duration-500 flex flex-col items-center text-center space-y-6 ${isOpen ? 'bg-emerald-900/20 border-emerald-500/50' : 'bg-red-900/20 border-red-500/50'
+                        className={`p-6 sm:p-8 rounded-2xl border-2 transition-colors duration-500 flex flex-col items-center text-center space-y-6 ${isOpen ? 'bg-emerald-500/10 border-emerald-500/40' : 'bg-red-500/10 border-red-500/40'
                             }`}
                     >
                         <div className={`p-4 rounded-full ${isOpen ? 'bg-emerald-500/20 text-emerald-500' : 'bg-red-500/20 text-red-500'}`}>
@@ -246,22 +314,26 @@ export default function AdminAvailability() {
                         </div>
 
                         <div>
-                            <h2 className="text-3xl font-bold mb-2">
+                            <h2 className="text-2xl sm:text-3xl font-bold mb-2">
                                 {isOpen ? 'Commissions are OPEN' : 'Commissions are CLOSED'}
                             </h2>
-                            <p className="text-neutral-400">
+                            <p className="text-foreground/70 text-sm sm:text-base">
                                 {isOpen
                                     ? 'Visitors can currently submit commission requests.'
-                                    : 'The commission form is hidden and submissions are disabled.'}
+                                    : closureSource === 'cooldown'
+                                        ? 'Submissions are paused by the 3-day inquiry review cooldown.'
+                                        : closureSource === 'capacity'
+                                            ? 'All 4 active and waitlist commission slots are currently full.'
+                                            : 'The commission form is hidden and submissions are disabled.'}
                             </p>
                         </div>
 
                         <button
                             onClick={() => toggleStatus(!isOpen)}
                             disabled={statusLoading}
-                            className={`px-8 py-4 rounded-lg font-bold uppercase tracking-widest flex items-center gap-3 transition-transform active:scale-95 ${isOpen
-                                ? 'bg-red-500 hover:bg-red-400 text-foreground'
-                                : 'bg-emerald-500 hover:bg-emerald-400 text-background'
+                            className={`px-6 sm:px-8 py-3.5 sm:py-4 rounded-lg font-bold uppercase tracking-widest flex items-center gap-3 transition-transform active:scale-95 cursor-pointer ${isOpen
+                                ? 'bg-red-500 hover:bg-red-400 text-white'
+                                : 'bg-emerald-500 hover:bg-emerald-400 text-neutral-950'
                                 }`}
                         >
                             {statusLoading ? (
@@ -279,69 +351,84 @@ export default function AdminAvailability() {
                                 className="w-full space-y-4 pt-4 border-t border-red-500/20"
                             >
                                 <div className="space-y-2 text-left">
-                                    <label className="text-xs uppercase tracking-widest text-neutral-500 font-bold">Closure Reason</label>
-                                    <select 
-                                        value={isCustom ? 'CUSTOM' : reason}
-                                        onChange={(e) => {
-                                            const val = e.target.value;
-                                            if (val === 'CUSTOM') {
-                                                setIsCustom(true);
-                                                // Don't clear the reason immediately as they might have been typing
-                                            } else {
-                                                setIsCustom(false);
-                                                setReason(val);
-                                            }
-                                        }}
-                                        className="w-full bg-background/50 border border-foreground/10 p-3 rounded-lg text-foreground outline-none focus:border-red-500/50 appearance-none cursor-pointer hover:bg-background/80 transition-colors"
-                                        style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='rgba(255,255,255,0.3)'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E")`, backgroundRepeat: 'no-repeat', backgroundPosition: 'right 1rem center', backgroundSize: '1.5em' }}
-                                    >
-                                        {PREDEFINED_REASONS.map(r => (
-                                            <option key={r} value={r} className="bg-neutral-900">{r}</option>
-                                        ))}
-                                        <option value="CUSTOM" className="bg-neutral-900">Custom Reason...</option>
-                                    </select>
+                                    <label className="text-xs uppercase tracking-widest text-foreground/60 font-bold">Closure Reason</label>
+                                    <div className="relative">
+                                        <select 
+                                            value={isCustom ? 'CUSTOM' : reason}
+                                            onChange={(e) => {
+                                                const val = e.target.value;
+                                                if (val === 'CUSTOM') {
+                                                    setIsCustom(true);
+                                                } else {
+                                                    setIsCustom(false);
+                                                    setReason(val);
+                                                }
+                                            }}
+                                            className="w-full bg-surface/90 border border-foreground/15 p-3 pr-10 rounded-lg text-foreground outline-none focus:border-red-500/50 appearance-none cursor-pointer hover:bg-surface transition-colors"
+                                        >
+                                            {PREDEFINED_REASONS.map(r => (
+                                                <option key={r} value={r} className="bg-surface text-foreground">{r}</option>
+                                            ))}
+                                            <option value="CUSTOM" className="bg-surface text-foreground">Custom Reason...</option>
+                                        </select>
+                                        <ChevronDown size={18} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-foreground/50 pointer-events-none" />
+                                    </div>
                                     {isCustom && (
                                         <input 
                                             type="text"
                                             value={reason}
                                             placeholder="Enter custom reason..."
-                                            className="w-full bg-background/50 border border-foreground/10 p-3 rounded-lg text-foreground outline-none focus:border-red-500/50 mt-2"
+                                            className="w-full bg-surface/90 border border-foreground/15 p-3 rounded-lg text-foreground outline-none focus:border-red-500/50 mt-2"
                                             onChange={(e) => setReason(e.target.value)}
                                         />
                                     )}
                                 </div>
 
-                                <div className="space-y-4 text-left">
-                                    <label className="text-xs uppercase tracking-widest text-neutral-500 font-bold block mb-1">Expected Reopen Schedule (Optional)</label>
+                                <div className="space-y-3 text-left">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <label className="text-xs uppercase tracking-widest text-foreground/60 font-bold">Expected Reopen Schedule (Optional)</label>
+                                        {(datePart || timePart) && (
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setDatePart('');
+                                                    setTimePart('');
+                                                }}
+                                                className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-red-500 hover:text-red-400 transition-colors cursor-pointer"
+                                            >
+                                                <X size={13} />
+                                                Clear
+                                            </button>
+                                        )}
+                                    </div>
                                     
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                                         {/* Date Picker */}
                                         <div className="relative group/input">
-                                            <div className="absolute left-4 top-1/2 -translate-y-1/2 text-neutral-500 group-focus-within/input:text-red-500 transition-colors pointer-events-none">
+                                            <div className="absolute left-4 top-1/2 -translate-y-1/2 text-foreground/50 group-focus-within/input:text-red-500 transition-colors pointer-events-none">
                                                 <Calendar size={18} />
                                             </div>
                                             <input 
                                                 type="date"
                                                 value={datePart}
                                                 onChange={(e) => setDatePart(e.target.value)}
-                                                className="w-full bg-black/40 border border-foreground/10 pl-11 pr-4 py-3 rounded-xl text-foreground outline-none focus:border-red-500/50 transition-all hover:bg-black/60 cursor-pointer"
+                                                className="w-full bg-surface/90 border border-foreground/15 pl-11 pr-4 py-3 rounded-xl text-foreground outline-none focus:border-red-500/50 transition-all hover:bg-surface cursor-pointer"
                                             />
                                         </div>
 
                                         {/* Clock/Time Picker */}
                                         <div className="relative group/input">
-                                            <div className="absolute left-4 top-1/2 -translate-y-1/2 text-neutral-500 group-focus-within/input:text-red-500 transition-colors pointer-events-none">
+                                            <div className="absolute left-4 top-1/2 -translate-y-1/2 text-foreground/50 group-focus-within/input:text-red-500 transition-colors pointer-events-none">
                                                 <Clock size={18} />
                                             </div>
                                             <button 
                                                 type="button"
                                                 onClick={() => {
-                                                    console.log('Opening clock picker');
                                                     setShowClockPicker(true);
                                                 }}
-                                                className="w-full text-left bg-black/40 border border-foreground/10 pl-11 pr-4 py-3 rounded-xl text-foreground outline-none focus:border-red-500/50 transition-all hover:bg-black/60 cursor-pointer h-[50px] flex items-center"
+                                                className="w-full text-left bg-surface/90 border border-foreground/15 pl-11 pr-4 py-3 rounded-xl text-foreground outline-none focus:border-red-500/50 transition-all hover:bg-surface cursor-pointer h-[50px] flex items-center"
                                             >
-                                                {timePart || '--:--'}
+                                                {timePart || '00:00 (Default if date set)'}
                                             </button>
                                         </div>
                                     </div>
@@ -350,10 +437,9 @@ export default function AdminAvailability() {
                                     <AnimatePresence>
                                         {showClockPicker && (
                                             <ClockTimePicker 
-                                                value={timePart || '05:30'}
+                                                value={timePart || '00:00'}
                                                 onClose={() => setShowClockPicker(false)}
                                                 onConfirm={(t) => {
-                                                    console.log('Time selected:', t);
                                                     setTimePart(t);
                                                     setShowClockPicker(false);
                                                 }}
@@ -361,15 +447,21 @@ export default function AdminAvailability() {
                                         )}
                                     </AnimatePresence>
                                     
-                                    <p className="text-[10px] text-neutral-500 italic px-1">
-                                        The site will automatically reopen at this exact date and time.
+                                    <p className="text-[11px] text-foreground/60 italic px-1">
+                                        The site will automatically reopen at this date and time (defaults to 12:00 AM if only a date is chosen).
                                     </p>
+
+                                    {isScheduledInPast && (
+                                        <p className="text-xs text-amber-500 font-medium px-1">
+                                            Note: This date/time is in the past, so saving it will immediately reopen commissions.
+                                        </p>
+                                    )}
                                 </div>
 
                                 <button 
                                     onClick={() => toggleStatus(false)}
                                     disabled={statusLoading}
-                                    className="w-full py-3 bg-red-500/10 hover:bg-red-500/20 border border-red-500/50 rounded-lg text-red-500 text-xs font-bold uppercase tracking-widest transition-all"
+                                    className="w-full py-3 bg-red-500/15 hover:bg-red-500/25 border border-red-500/50 rounded-lg text-red-500 text-xs font-bold uppercase tracking-widest transition-all cursor-pointer"
                                 >
                                     Update Closure Settings
                                 </button>
@@ -377,21 +469,32 @@ export default function AdminAvailability() {
                         )}
 
                         {lastUpdated && (
-                            <p className="text-xs text-neutral-600 font-mono">
+                            <p className="text-xs text-foreground/50 font-mono">
                                 Last Updated: {new Date(lastUpdated).toLocaleDateString('en-GB')} {new Date(lastUpdated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
                             </p>
                         )}
                     </motion.div>
                 </div>
 
+                {successMsg && (
+                    <motion.div
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        className="bg-emerald-500/15 border border-emerald-500/40 p-4 rounded-lg flex items-center gap-3 text-emerald-500"
+                    >
+                        <CheckCircle2 size={20} className="shrink-0" />
+                        <p className="text-sm font-medium">{successMsg}</p>
+                    </motion.div>
+                )}
+
                 {error && (
                     <motion.div
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
-                        className="bg-red-900/20 border border-red-500/50 p-4 rounded-lg flex items-center gap-3 text-red-200"
+                        className="bg-red-500/15 border border-red-500/40 p-4 rounded-lg flex items-center gap-3 text-red-500"
                     >
-                        <AlertCircle size={20} />
-                        <p>{error}</p>
+                        <AlertCircle size={20} className="shrink-0" />
+                        <p className="text-sm font-medium">{error}</p>
                     </motion.div>
                 )}
             </div>
