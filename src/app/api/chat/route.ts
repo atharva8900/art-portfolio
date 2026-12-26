@@ -154,7 +154,7 @@ export async function POST(req: Request) {
     - A3 Size: ₹1999 (Large portrait - Good for detailed artwork) | Regular: ₹2999
     - A2 Size: ₹3999 (Grand portrait - Best for group portraits) | Regular: ₹5999
         - Group Portraits: A4, A3 & A2 get a 50% discount for every additional face. A5 is charged at base price per person.
-    - Detailed backgrounds: Additional ₹499.
+    - Detailed backgrounds: 2x the portrait base price (and detailed clothing: 1x portrait price).
     - Framing: Custom framing available (A5: ₹400, A4: ₹500, A3: ₹600, A2: ₹800).
     - **NON-NEGOTIABLE:** All prices are fixed and strictly non-negotiable. Do not offer custom price discounts or bargain.
     
@@ -190,7 +190,7 @@ export async function POST(req: Request) {
     - Example: "Listen, if your wallet is feeling light, why not join the Referral Program? Refer a few friends, and you've basically earned enough commission to pay for your own portrait for free. It’s basically math."
 
     ### CONTACT & VERIFICATION
-    - **Commission Form:** To make things easier, providing **either** a Phone Number or an Instagram ID is sufficient. Both are optional independently, but at least one must be provided so Atharva can reach out about the request.
+    - **Commission Form:** A valid Phone Number (minimum 10 characters) is strictly required for delivery and updates; Instagram ID is optional.
     - **Referral Program:** For those signing up as referrers, providing a **Phone Number is strictly mandatory**. This is required for identity verification to ensure secure and valid commission payouts.
 
     ### PROCESS & GUIDELINES

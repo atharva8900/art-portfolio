@@ -4,7 +4,14 @@ import { authOptions } from '@/lib/auth/auth';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { CommissionData } from '@/lib/db/commissions';
 import type { OfferData } from '@/lib/db/offers';
-import { calculatePackagingPrice } from '@/lib/utils/pricing';
+import {
+    calculatePackagingPrice,
+    calculateDetailedBackgroundPrice,
+    calculateDetailedClothesPrice,
+    FRAMING_PRICES,
+    EARLY_ACCESS_PRICES,
+    REGULAR_PRICES,
+} from '@/lib/utils/pricing';
 
 export const dynamic = 'force-dynamic';
 
@@ -65,21 +72,47 @@ export async function GET() {
                 }
             }
 
+            const sizeKey = (c.size as 'A5' | 'A4' | 'A3' | 'A2') || 'A4';
+            const peopleCount = Math.max(1, Number(c.number_of_people || 1));
+            const discountFactor = offers.reduce((acc, o) => acc * (1 - (o.discount_percent || 0) / 100), 1);
+            const storedBase = Number(c.base_price || 0);
+            const portraitPriceOriginal = discountFactor > 0 ? Math.round(storedBase / discountFactor) : storedBase;
+
+            // Derive single-person tier base price from stored commission data (falling back to matching tier constant)
+            const discountRate = (sizeKey === 'A4' || sizeKey === 'A3' || sizeKey === 'A2') ? 0.5 : 1.0;
+            const multiplier = 1 + discountRate * (peopleCount - 1);
+            const derivedSingleBase = portraitPriceOriginal > 0 ? Math.round(portraitPriceOriginal / multiplier) : 0;
+            const earlyBase = parseInt((EARLY_ACCESS_PRICES[sizeKey] || '0').replace(/[^0-9]/g, ''), 10);
+            const regularBase = parseInt((REGULAR_PRICES[sizeKey] || '0').replace(/[^0-9]/g, ''), 10);
+            const basePriceForOne = Math.abs(derivedSingleBase - earlyBase) <= 2
+                ? earlyBase
+                : Math.abs(derivedSingleBase - regularBase) <= 2
+                    ? regularBase
+                    : derivedSingleBase;
+
             if (c.detailed_background) {
-                extras.push(`Detailed Background ${hasFreeBackground ? '(FREE)' : '(+₹500)'}`);
+                const bgFee = calculateDetailedBackgroundPrice(basePriceForOne);
+                extras.push(`Detailed Background ${hasFreeBackground ? '(FREE)' : `(+₹${bgFee})`}`);
+            }
+            if (c.detailed_clothes) {
+                const clothesFee = calculateDetailedClothesPrice(portraitPriceOriginal);
+                extras.push(`Detailed Clothes (+₹${clothesFee})`);
             }
             if (c.timelapse_recording) {
                 extras.push(`Timelapse Recording ${hasFreeTimelapse ? '(FREE)' : '(+₹500)'}`);
             }
             if (c.framing) {
-                // framing base price is variable based on size, but we can just say Framing or Framing (FREE)
-                extras.push(`Framing ${hasFreeFraming ? '(FREE)' : ''}`);
+                const framingFee = FRAMING_PRICES[sizeKey];
+                extras.push(`Framing ${hasFreeFraming ? '(FREE)' : `(+₹${framingFee})`}`);
             }
             if (hasFreePackaging) {
                 extras.push('Protective Packaging (FREE)');
             } else if (c.size) {
-                const pkgFee = calculatePackagingPrice(c.size as 'A5' | 'A4' | 'A3' | 'A2', !!c.framing);
+                const pkgFee = calculatePackagingPrice(sizeKey, !!c.framing);
                 extras.push(`Protective Packaging (+₹${pkgFee})`);
+            }
+            if (c.rush_fee && Number(c.rush_fee) > 0) {
+                extras.push(`Rush Order Fee (+₹${Number(c.rush_fee)})`);
             }
             if (hasFreeDelivery) {
                 extras.push('Delivery (FREE)');

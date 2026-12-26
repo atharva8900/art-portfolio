@@ -92,7 +92,7 @@ export default function UserProfile() {
                                 <p className="text-xs text-neutral-500 mt-1">{user.email}</p>
                             </div>
 
-                            {user.email && ALLOWED_EMAILS.includes(user.email) && (
+                            {user.email && ALLOWED_EMAILS.includes(user.email.toLowerCase().trim()) && (
                                 <Link
                                     href="/admin"
                                     className="w-full px-4 py-3 flex items-center gap-2 hover:bg-surface/80 transition-colors text-left border-b border-foreground/10 text-accent font-medium"

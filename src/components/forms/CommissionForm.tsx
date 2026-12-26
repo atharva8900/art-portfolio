@@ -16,12 +16,48 @@ import ArtVisualizer, { FrameConfig } from '@/components/features/ArtVisualizer'
 import SafeTurnstile, { type SafeTurnstileHandle } from '@/components/shared/SafeTurnstile';
 import { loadRazorpay } from '@/lib/load-razorpay';
 import type { OfferData } from '@/lib/db/offers';
-
-
-
-
+import { ADMIN_EMAILS } from '@/lib/config/constants';
+import { PENDING_REFERRAL_KEY, type PendingReferral } from '@/components/features/ReferralTracker';
 
 const REF_LOCK_KEY = 'atharva_referral_lock';
+
+function readPendingReferral(): { code: string | null; name: string | null; email: string | null; phone: string | null } {
+    if (typeof window === 'undefined') {
+        return { code: null, name: null, email: null, phone: null };
+    }
+    let code = sessionStorage.getItem('referrer_code');
+    let name = sessionStorage.getItem('referrer_name');
+    let email = sessionStorage.getItem('referrer_email');
+    let phone = sessionStorage.getItem('referrer_phone');
+
+    try {
+        const raw = localStorage.getItem(PENDING_REFERRAL_KEY);
+        if (raw) {
+            const parsed: PendingReferral = JSON.parse(raw);
+            if (!parsed.expiresAt || Date.now() > parsed.expiresAt) {
+                localStorage.removeItem(PENDING_REFERRAL_KEY);
+            } else {
+                if (!code && parsed.code) code = parsed.code;
+                if (!name && parsed.name) name = parsed.name;
+                if (!email && parsed.email) email = parsed.email;
+                if (!phone && parsed.phone) phone = parsed.phone;
+            }
+        }
+    } catch {
+        localStorage.removeItem(PENDING_REFERRAL_KEY);
+    }
+
+    return { code, name, email, phone };
+}
+
+function clearPendingReferral() {
+    if (typeof window === 'undefined') return;
+    localStorage.removeItem(PENDING_REFERRAL_KEY);
+    sessionStorage.removeItem('referrer_code');
+    sessionStorage.removeItem('referrer_name');
+    sessionStorage.removeItem('referrer_email');
+    sessionStorage.removeItem('referrer_phone');
+}
 
 // Custom paper size dropdown: portal-based so it escapes any overflow container
 function PaperSizeDropdown({ value, onChange, options }: {
@@ -174,7 +210,7 @@ export default function CommissionForm() {
     const [rushFee, setRushFee] = useState<number>(0);
     const [isRushOrder, setIsRushOrder] = useState<boolean>(false);
 
-    const isAdmin = session?.user?.email ? ['atharva8900@gmail.com', 'atharvasherlekarart@gmail.com'].includes(session.user.email.toLowerCase()) : false;
+    const isAdmin = session?.user?.email ? ADMIN_EMAILS.includes(session.user.email.toLowerCase().trim()) : false;
 
     // Load FingerprintJS on mount and capture the visitor ID
     useEffect(() => {
@@ -506,7 +542,7 @@ export default function CommissionForm() {
 
         const backgroundCost = (detailedBackground && !hasFreeBackground) ? calculateDetailedBackgroundPrice(basePrice) : 0;
         const clothesCost = detailedClothes ? calculateDetailedClothesPrice(portraitPriceOriginal) : 0;
-        const timelapseCost = (timelapse && !hasFreeTimelapse) ? 499 : 0;
+        const timelapseCost = (timelapse && !hasFreeTimelapse) ? 500 : 0;
         const framingCost = (framing && !hasFreeFraming) ? FRAMING_PRICES[selectedSize as 'A5' | 'A4' | 'A3' | 'A2'] : 0;
         const packagingCost = hasFreePackaging ? 0 : calculatePackagingPrice(selectedSize as 'A5' | 'A4' | 'A3' | 'A2', framing);
 
@@ -539,7 +575,7 @@ export default function CommissionForm() {
         const originalBaseTotal = portraitPriceOriginal;
         const originalBackgroundCost = detailedBackground ? calculateDetailedBackgroundPrice(basePrice) : 0;
         const originalClothesCost = detailedClothes ? calculateDetailedClothesPrice(portraitPriceOriginal) : 0;
-        const originalTimelapseCost = timelapse ? 499 : 0;
+        const originalTimelapseCost = timelapse ? 500 : 0;
         const originalFramingCost = framing ? FRAMING_PRICES[selectedSize as 'A5' | 'A4' | 'A3' | 'A2'] : 0;
         const originalPackagingCost = calculatePackagingPrice(selectedSize as 'A5' | 'A4' | 'A3' | 'A2', framing);
         const originalTotal = originalBaseTotal + originalBackgroundCost + originalClothesCost + originalTimelapseCost + originalFramingCost + originalPackagingCost + computedRushFee;
@@ -564,13 +600,14 @@ export default function CommissionForm() {
         const checkStorage = () => {
             if (typeof window === 'undefined') return;
 
-            const storedReferral = sessionStorage.getItem('referrer_code');
+            const pendingRef = readPendingReferral();
+            const storedReferral = pendingRef.code;
             const lockPresent = localStorage.getItem(REF_LOCK_KEY) === 'true';
 
             // Distinct flags for "Obvious" vs "Hidden" detection
-            const name = sessionStorage.getItem('referrer_name');
-            const email = sessionStorage.getItem('referrer_email');
-            const phone = sessionStorage.getItem('referrer_phone');
+            const name = pendingRef.name;
+            const email = pendingRef.email;
+            const phone = pendingRef.phone;
 
             // 1. OBVIOUS: Same account match (Show explicit warning)
             const isEmailMatch = email && user?.email && email.trim().toLowerCase() === user.email.trim().toLowerCase();
@@ -727,14 +764,14 @@ export default function CommissionForm() {
         const data = Object.fromEntries(formData.entries());
 
         try {
-            // Auto-attach referral code from sessionStorage
-            const referralCodeStored = sessionStorage.getItem('referrer_code');
-            if (referralCodeStored) {
-                data.referral_code = referralCodeStored;
+            // Auto-attach referral code from pending localStorage/sessionStorage
+            const pendingRef = readPendingReferral();
+            if (pendingRef.code) {
+                data.referral_code = pendingRef.code;
             }
-            if (referrerName) data.referrer_name = referrerName;
-            if (referrerEmail) data.referrer_email = referrerEmail;
-            if (referrerPhone) data.referrer_phone = referrerPhone;
+            if (referrerName || pendingRef.name) data.referrer_name = referrerName || pendingRef.name || '';
+            if (referrerEmail || pendingRef.email) data.referrer_email = referrerEmail || pendingRef.email || '';
+            if (referrerPhone || pendingRef.phone) data.referrer_phone = referrerPhone || pendingRef.phone || '';
 
             // Upload files to Supabase Storage if they are base64
             let finalFrameImageUrl: string | null = frameConfig?.frameSnapshot || frameConfig?.image || null;
@@ -800,21 +837,21 @@ export default function CommissionForm() {
             if (!res.ok) {
                 const errorData = await res.json();
                 let errorMessage = errorData.error || 'Failed to save commission. Please contact us.';
-                if (errorData.details && Array.isArray(errorData.details)) {
-                    const detailMessages = errorData.details.map((d: { path: (string | number)[]; message: string }) => `${d.path.join('.')}: ${d.message}`).join(', ');
+                if (typeof errorData.details === 'string' && errorData.details.trim()) {
+                    errorMessage = `Validation Error: ${errorData.details}`;
+                } else if (Array.isArray(errorData.details) && errorData.details.length > 0) {
+                    const detailMessages = errorData.details.map((d: { path?: (string | number)[]; message?: string }) =>
+                        d.path && d.path.length > 0 ? `${d.path.join('.')}: ${d.message}` : (d.message || String(d))
+                    ).join(', ');
                     errorMessage = `Validation Error: ${detailMessages}`;
                 }
                 throw new Error(errorMessage);
             }
 
             const responseData = await res.json();
-            if (responseData.success && responseData.referral) {
-                // Only show "Obvious" warning if emails match. 
-                // Browser lock remains silent here to avoid giving it away after submission.
-                if (session?.user?.email === responseData.referral.referrer_email) {
-                    setIsSelfReferral(true);
-                }
-                // Ensure lock is set for next time
+            if (responseData.success) {
+                clearPendingReferral();
+                // Lock browser silently for future self-referral detection (whether flagged or not)
                 localStorage.setItem(REF_LOCK_KEY, 'true');
             }
 
@@ -876,14 +913,14 @@ export default function CommissionForm() {
                     const formData = new FormData(formElement);
                     const data = Object.fromEntries(formData.entries());
 
-                    // Auto-attach referral code from sessionStorage
-                    const referralCodeStored = sessionStorage.getItem('referrer_code');
-                    if (referralCodeStored) {
-                        data.referral_code = referralCodeStored;
+                    // Auto-attach referral code from pending localStorage/sessionStorage
+                    const pendingRef = readPendingReferral();
+                    if (pendingRef.code) {
+                        data.referral_code = pendingRef.code;
                     }
-                    if (referrerName) data.referrer_name = referrerName;
-                    if (referrerEmail) data.referrer_email = referrerEmail;
-                    if (referrerPhone) data.referrer_phone = referrerPhone;
+                    if (referrerName || pendingRef.name) data.referrer_name = referrerName || pendingRef.name || '';
+                    if (referrerEmail || pendingRef.email) data.referrer_email = referrerEmail || pendingRef.email || '';
+                    if (referrerPhone || pendingRef.phone) data.referrer_phone = referrerPhone || pendingRef.phone || '';
 
                     // Upload files
                     let finalFrameImageUrl: string | null = frameConfig?.frameSnapshot || frameConfig?.image || null;
@@ -943,10 +980,20 @@ export default function CommissionForm() {
 
                     if (!res.ok) {
                         const errorData = await res.json();
-                        setError(errorData.error || 'Payment recorded but form failed. PLEASE CONTACT ME with your Payment ID.');
+                        let errorMessage = errorData.error || 'Payment recorded but form failed. PLEASE CONTACT ME with your Payment ID.';
+                        if (typeof errorData.details === 'string' && errorData.details.trim()) {
+                            errorMessage = `Validation Error: ${errorData.details}`;
+                        } else if (Array.isArray(errorData.details) && errorData.details.length > 0) {
+                            const detailMessages = errorData.details.map((d: { path?: (string | number)[]; message?: string }) =>
+                                d.path && d.path.length > 0 ? `${d.path.join('.')}: ${d.message}` : (d.message || String(d))
+                            ).join(', ');
+                            errorMessage = `Validation Error: ${detailMessages}`;
+                        }
+                        setError(errorMessage);
                         setLoading(false);
                         turnstileRef.current?.reset();
                     } else {
+                        clearPendingReferral();
                         setSuccess(true);
                         setLoading(false);
                         // Lock the browser for any future self-referrals
@@ -1359,6 +1406,26 @@ export default function CommissionForm() {
                                 <h3 className="text-xl md:text-2xl font-serif text-foreground mb-4 uppercase tracking-widest">Drawing in Progress</h3>
                                 <p className="text-foreground/80 dark:text-neutral-400 mb-6 max-w-md mx-auto leading-relaxed text-sm md:text-base">
                                     Your artwork is currently <strong>in progress</strong>! I am working on the drawing now. Once finished, I will send you the final invoice including any add-ons and shipping.
+                                </p>
+                            </>
+                        ) : activeStatus === 'finished' ? (
+                            <>
+                                <div className="w-16 h-16 rounded-full bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center mx-auto mb-6">
+                                    <Sparkles className="text-emerald-500 dark:text-emerald-400 w-8 h-8" />
+                                </div>
+                                <h3 className="text-xl md:text-2xl font-serif text-foreground mb-4 uppercase tracking-widest">Artwork Ready</h3>
+                                <p className="text-foreground/80 dark:text-neutral-400 mb-6 max-w-md mx-auto leading-relaxed text-sm md:text-base">
+                                    Your artwork is <strong>finished</strong> and ready for final approval and dispatch! Please visit your dashboard to view the final invoice and complete your balance payment.
+                                </p>
+                            </>
+                        ) : activeStatus === 'redrawing' ? (
+                            <>
+                                <div className="w-16 h-16 rounded-full bg-amber-500/10 border border-amber-500/20 flex items-center justify-center mx-auto mb-6">
+                                    <Palette className="text-amber-500 dark:text-amber-400 w-8 h-8" />
+                                </div>
+                                <h3 className="text-xl md:text-2xl font-serif text-foreground mb-4 uppercase tracking-widest">Redraw in Progress</h3>
+                                <p className="text-foreground/80 dark:text-neutral-400 mb-6 max-w-md mx-auto leading-relaxed text-sm md:text-base">
+                                    Your portrait <strong>redraw</strong> is currently queued or in progress! Check your dashboard for payment status and work-in-progress updates.
                                 </p>
                             </>
                         ) : activeStatus === 'on_delivery' ? (

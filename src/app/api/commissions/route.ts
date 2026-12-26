@@ -21,6 +21,9 @@ import { getOfferById, incrementOfferUsage, OfferData } from '@/lib/db/offers';
 import { commissionSchema } from '@/lib/utils/schemas';
 import { checkDeviceBanStatus } from '@/lib/db/rate-limits';
 import { getBaseUrl } from '@/lib/utils/utils';
+import { ADMIN_EMAILS } from '@/lib/config/constants';
+import { supabaseAdmin } from '@/lib/supabase/admin';
+import Razorpay from 'razorpay';
 
 
 
@@ -91,20 +94,7 @@ export async function POST(request: NextRequest) {
             submitted_at,
         } = result.data;
 
-        // Verify Razorpay Payment if provided
-        if (razorpay_order_id && razorpay_payment_id && razorpay_signature) {
-            const text = razorpay_order_id + "|" + razorpay_payment_id;
-            const generated_signature = crypto
-                .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET!)
-                .update(text)
-                .digest("hex");
-
-            if (generated_signature !== razorpay_signature) {
-                return NextResponse.json({ error: 'Invalid payment signature' }, { status: 400 });
-            }
-        }
-
-        // --- Turnstile Verification ---
+        // Turnstile Verification ---
         if (!turnstile_token) {
             return NextResponse.json({ error: 'CAPTCHA token missing' }, { status: 403 });
         }
@@ -410,11 +400,85 @@ export async function POST(request: NextRequest) {
 
         const totalAmount = Math.round(totalBasePrice + backgroundCost + clothesCost + timelapseCost + framingCost + packagingCost + rushFee);
         const totalSavings = totalAmountOriginal - totalAmount;
+        const baseDiscountAmount = Math.round(totalBasePriceOriginal - totalBasePrice);
 
-        // Increment Offer Usages if valid
-        for (const offer of validOffers) {
-            await incrementOfferUsage(offer.id);
+        // Verify Razorpay waitlist payment AFTER server-side totalAmount calculation and BEFORE incrementing offer usage or saving
+        if (isWaitlist || (razorpay_order_id && razorpay_payment_id && razorpay_signature)) {
+            if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+                return NextResponse.json({
+                    error: 'A 25% reservation fee is required for waitlist slots 3 & 4. Please complete the payment to submit your request.'
+                }, { status: 402 });
+            }
+
+            const secret = process.env.RAZORPAY_KEY_SECRET;
+            if (!secret) {
+                console.error('Missing RAZORPAY_KEY_SECRET for payment verification');
+                return NextResponse.json({ error: 'Payment verification unavailable' }, { status: 500 });
+            }
+
+            const expectedSignature = crypto
+                .createHmac('sha256', secret)
+                .update(`${razorpay_order_id}|${razorpay_payment_id}`)
+                .digest('hex');
+
+            const expectedBuf = Buffer.from(expectedSignature, 'hex');
+            const actualBuf = Buffer.from(razorpay_signature, 'hex');
+            if (expectedBuf.length !== actualBuf.length || !crypto.timingSafeEqual(expectedBuf, actualBuf)) {
+                return NextResponse.json({ error: 'Invalid payment signature' }, { status: 400 });
+            }
+
+            // Prevent payment replay across commissions
+            const { data: existingPayment, error: replayErr } = await supabaseAdmin
+                .from('commissions')
+                .select('id')
+                .eq('razorpay_payment_id', razorpay_payment_id)
+                .limit(1);
+
+            if (replayErr) {
+                console.error('Failed to verify payment uniqueness:', replayErr);
+                return NextResponse.json({ error: 'Failed to verify payment status' }, { status: 500 });
+            }
+
+            if (existingPayment && existingPayment.length > 0) {
+                return NextResponse.json({ error: 'This payment has already been used for another commission.' }, { status: 400 });
+            }
+
+            // Verify payment and order directly with Razorpay API
+            const razorpay = new Razorpay({
+                key_id: process.env.RAZORPAY_KEY_ID!,
+                key_secret: secret,
+            });
+
+            const expectedPaise = Math.round(totalAmount * 0.25) * 100;
+            let fetchedPayment;
+            let fetchedOrder;
+            try {
+                [fetchedPayment, fetchedOrder] = await Promise.all([
+                    razorpay.payments.fetch(razorpay_payment_id),
+                    razorpay.orders.fetch(razorpay_order_id),
+                ]);
+            } catch (rzpErr) {
+                console.error('Razorpay fetch verification failed:', rzpErr);
+                return NextResponse.json({ error: 'Unable to verify payment with Razorpay.' }, { status: 400 });
+            }
+
+            if (
+                fetchedPayment.order_id !== razorpay_order_id ||
+                fetchedPayment.currency !== 'INR' ||
+                fetchedOrder.currency !== 'INR' ||
+                (fetchedPayment.status !== 'captured' && fetchedPayment.status !== 'authorized') ||
+                Number(fetchedPayment.amount) !== expectedPaise ||
+                Number(fetchedOrder.amount) !== expectedPaise
+            ) {
+                return NextResponse.json({
+                    error: 'Payment verification failed: order, currency, status, or amount mismatch.'
+                }, { status: 400 });
+            }
         }
+
+        const extrasTotal = backgroundCost + clothesCost + timelapseCost + framingCost + packagingCost + rushFee;
+        const commissionableAmount = totalBasePrice + backgroundCost + clothesCost;
+        const referrersShare = commissionEligible ? Math.round(commissionableAmount * 0.20) : 0;
 
         // Construct Email Draft for Artist (to copy-paste to client)
         let emailDraft = '';
@@ -457,12 +521,9 @@ export async function POST(request: NextRequest) {
                 `Looking forward to working on this!`;
         }
 
-        // 1. Save commission to storage FIRST (Guarantees data is persisted before notification)
+        // 1. Save commission to storage FIRST (Guarantees data is persisted before notification & offer usage increment)
         try {
             const commissionId = generateCommissionId();
-            const extrasTotal = backgroundCost + clothesCost + timelapseCost + framingCost + packagingCost + rushFee;
-            const commissionableAmount = totalBasePrice + backgroundCost + clothesCost;
-            const referrersShare = commissionEligible ? (commissionableAmount * 0.20) : 0;
 
             const commissionData: CommissionData = {
                 id: commissionId,
@@ -486,11 +547,11 @@ export async function POST(request: NextRequest) {
                     instagram: referralInfo.referrer_instagram,
                 } : null,
                 status: commissionStatus,
-                submitted_at: (submitted_at && submitterEmail && ['atharva8900@gmail.com', 'atharvasherlekarart@gmail.com'].includes(submitterEmail.toLowerCase())) ? new Date(submitted_at).toISOString() : new Date().toISOString(),
+                submitted_at: (submitted_at && submitterEmail && ADMIN_EMAILS.includes(submitterEmail.toLowerCase())) ? new Date(submitted_at).toISOString() : new Date().toISOString(),
                 needed_by: needed_by || undefined,
                 base_price: totalBasePrice,
                 extras_total: extrasTotal,
-                rush_fee: rushFee > 0 ? rushFee : undefined,
+                rush_fee: rushFee > 0 ? rushFee : 0,
                 commission_amount: referrersShare,
                 promo_ids: validOffers.length > 0 ? validOffers.map(o => o.id) : null,
                 promotion_codes: validOffers.length > 0 ? validOffers.map(o => o.code) : null,
@@ -507,6 +568,11 @@ export async function POST(request: NextRequest) {
                 fingerprint_hash: fingerprint_hash || null,
                 submitter_email: submitterEmail
             });
+
+            // Increment Offer Usages only AFTER commission save succeeds
+            for (const offer of validOffers) {
+                await incrementOfferUsage(offer.id);
+            }
 
             // Post-Save Referral Tracking
             if (validReferralCode) {
@@ -643,11 +709,15 @@ export async function POST(request: NextRequest) {
                     <ul style="list-style: none; padding: 0; margin: 0; font-size: 14px;">
                         <li style="margin-bottom: 5px;">Base Price (${size}): <strong>₹${basePriceForOne}</strong></li>
                         ${Number(number_of_people) > 1 ? `<li style="margin-bottom: 5px;">Additional People: <strong>₹${additionalPeopleCost}</strong></li>` : ''}
-                        ${detailed_background ? '<li style="margin-bottom: 5px;">Detailed Background: <strong>₹500</strong></li>' : ''}
-                        ${timelapse_recording ? '<li style="margin-bottom: 5px;">Timelapse Recording: <strong>₹500</strong></li>' : ''}
-                        ${framing ? `<li style="margin-bottom: 5px;">Professional Framing: <strong>₹${framingCost}</strong></li>` : ''}
-                        ${rushFee > 0 ? `<li style="margin-bottom: 5px; color: #d97706; font-weight: bold;">Artist Rush Fee (15–19 Days): <strong>+₹${rushFee}</strong></li>` : ''}
-                        <li style="margin-top: 10px; border-top: 1px solid #ddd; pt: 10px; font-size: 18px;">Total: <strong>₹${totalAmount}</strong></li>
+                        ${baseDiscountAmount > 0 ? `<li style="margin-bottom: 5px; color: #059669;">Promo Discount: <strong>-₹${baseDiscountAmount}</strong></li>` : ''}
+                        ${detailed_background ? `<li style="margin-bottom: 5px;">Detailed Background: <strong>${hasFreeBackground ? 'FREE' : `₹${backgroundCost}`}</strong></li>` : ''}
+                        ${detailed_clothes ? `<li style="margin-bottom: 5px;">Detailed Clothes: <strong>₹${clothesCost}</strong></li>` : ''}
+                        ${timelapse_recording ? `<li style="margin-bottom: 5px;">Timelapse Recording: <strong>${hasFreeTimelapse ? 'FREE' : `₹${timelapseCost}`}</strong></li>` : ''}
+                        ${framing ? `<li style="margin-bottom: 5px;">Professional Framing: <strong>${hasFreeFraming ? 'FREE' : `₹${framingCost}`}</strong></li>` : ''}
+                        <li style="margin-bottom: 5px;">Protective Packaging: <strong>${hasFreePackaging ? 'FREE' : `₹${packagingCost}`}</strong></li>
+                        ${rushFee > 0 ? `<li style="margin-bottom: 5px; color: #d97706; font-weight: bold;">Artist Rush Fee: <strong>+₹${rushFee}</strong></li>` : ''}
+                        ${totalSavings > 0 ? `<li style="margin-top: 8px; color: #059669;">Total Savings: <strong>₹${totalSavings}</strong></li>` : ''}
+                        <li style="margin-top: 10px; border-top: 1px solid #ddd; padding-top: 10px; font-size: 18px;">Total: <strong>₹${totalAmount}</strong></li>
                     </ul>
                 </div>
             `;
@@ -682,7 +752,7 @@ export async function POST(request: NextRequest) {
 
                     <p><strong>Next Steps:</strong></p>
                     <ul>
-                        <li><strong>Photo Review:</strong> I have received your reference photo(s). I will review the quality and discussion the timeline shortly!</li>
+                        <li><strong>Photo Review:</strong> I have received your reference photo(s). I will review the quality and discuss the timeline shortly!</li>
                         <li><strong>Acceptance & Payment:</strong> Once accepted, a <strong>50% deposit payment link</strong> (₹${Math.round(totalAmount * 0.5)}) will be generated for you.</li>
                         <li><strong>Notification:</strong> You will receive an email with the payment link once your request is approved. It will also be available on your dashboard below.</li>
                     </ul>
@@ -709,11 +779,7 @@ export async function POST(request: NextRequest) {
                     const toEmail = referralInfo ? referralInfo.referrer_email : referrer_email;
                     const rName = referralInfo ? referralInfo.referrer_name : referrer_name;
 
-                    const estimatedBasePriceStr = await getPriceForSize(size as 'A5' | 'A4' | 'A3' | 'A2');
-                    const estimatedBasePrice = estimatedBasePriceStr ? parseInt(estimatedBasePriceStr.replace('₹', '').replace(',', ''), 10) : 0;
-                    const estimatedTotalPrice = calculatePortraitPrice(estimatedBasePrice, Number(number_of_people), size as 'A5' | 'A4' | 'A3' | 'A2');
-                    const estimatedCommissionableAmt = estimatedTotalPrice + (detailed_background ? 500 : 0);
-                    const estimatedCommission = estimatedCommissionableAmt > 0 ? (estimatedCommissionableAmt * 0.20) : 0;
+                    const estimatedCommission = referrersShare;
 
                     await sendEmail({
                         to: toEmail as string,
@@ -767,7 +833,7 @@ export async function POST(request: NextRequest) {
             console.error('Email Sending Error (Non-fatal since commission is saved):', emailError);
         }
 
-        return NextResponse.json({ success: true, status: commissionStatus });
+        return NextResponse.json({ success: true, status: commissionStatus, is_self_referral: isSelfReferralFlag });
 
     } catch (err) {
         console.error('Handler Error:', err);

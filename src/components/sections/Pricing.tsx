@@ -86,7 +86,7 @@ export default function Pricing() {
     const policyItems = useMemo(() => [
         { icon: Users, text: "Group Portraits: A4, A3 & A2 get 50% off for every additional face. A5 charged at base price per person." },
         { icon: CreditCard, text: "50% advance to confirm. Waitlist reservations: 25% to hold your spot" },
-        { icon: ImageIcon, text: "Detailed background: +₹499" },
+        { icon: ImageIcon, text: "Detailed background: 2x portrait base price. Detailed clothing, framing, protective packaging & rush fees are calculated transparently in the commission form below." },
         { icon: Package, text: "Framing & delivery charges apply" },
         { icon: ShieldCheck, text: "All artworks are packed & shipped with care" },
         { icon: Globe, text: "Available all over India & worldwide" },

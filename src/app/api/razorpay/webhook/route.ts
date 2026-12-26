@@ -78,9 +78,17 @@ export async function POST(request: NextRequest) {
 
                     // Send auto-email to client confirming we received their payment
                     try {
+                        const updatedCommission = (await getCommissionById(commissionId)) || {
+                            ...commission,
+                            ...updateData,
+                        };
                         const { sendCommissionStatusEmail } = await import('@/lib/api/emails');
                         if (isFinalPayment) {
-                            await sendCommissionStatusEmail(commission, 'payment_fully_paid');
+                            await sendCommissionStatusEmail(updatedCommission, 'payment_fully_paid');
+                        } else if (isRedrawPayment) {
+                            await sendCommissionStatusEmail(updatedCommission, 'redrawing');
+                        } else {
+                            await sendCommissionStatusEmail(updatedCommission, 'in_progress');
                         }
                     } catch (emailErr) {
                         console.error('Error sending confirmation email from webhook:', emailErr);

@@ -18,14 +18,22 @@ export async function POST(request: NextRequest) {
         const body = await request.json();
         const { amount, currency = 'INR', receipt } = body;
 
-        if (!amount || !receipt) {
-            return NextResponse.json({ error: 'Missing amount or receipt' }, { status: 400 });
+        if (!receipt || typeof receipt !== 'string' || !receipt.trim()) {
+            return NextResponse.json({ error: 'Missing or invalid receipt' }, { status: 400 });
+        }
+
+        if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) {
+            return NextResponse.json({ error: 'Amount must be a finite positive number' }, { status: 400 });
+        }
+
+        if (currency !== 'INR') {
+            return NextResponse.json({ error: 'Only INR currency is supported' }, { status: 400 });
         }
 
         const options = {
             amount: Math.round(amount * 100), // Razorpay expects amount in paise
-            currency,
-            receipt,
+            currency: 'INR',
+            receipt: receipt.trim(),
         };
 
         const order = await razorpay.orders.create(options);

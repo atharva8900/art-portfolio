@@ -303,7 +303,7 @@ export default function RushFeePage() {
                     </p>
                     <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-2">
                         <Link
-                            href="/#commission"
+                            href="/#commission-form"
                             className="w-full sm:w-auto px-8 py-3.5 rounded-full bg-[#e7bb55] text-black font-semibold text-sm hover:bg-[#d8ab43] transition-colors shadow-sm flex items-center justify-center gap-2 group"
                         >
                             Book a Commission

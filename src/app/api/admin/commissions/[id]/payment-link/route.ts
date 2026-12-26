@@ -93,7 +93,7 @@ export async function POST(
             .update({
                 razorpay_payment_link_id: paymentLink.id,
                 razorpay_payment_link_url: paymentLink.short_url,
-                payment_status: 'pending',
+                payment_status: hasPaidReservation ? 'reservation_paid' : 'pending',
                 updated_at: new Date().toISOString()
             })
             .eq('id', id);

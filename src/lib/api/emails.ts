@@ -69,9 +69,20 @@ export async function sendCommissionStatusEmail(commission: CommissionData, stat
             `;
             break;
         case 'redrawing':
-            subject = 'Your Redraw has Started! (70% Discount Applied) – Atharva Sherlekar Art';
-            const hasRedrawLink = !!commission.razorpay_payment_link_url;
-            htmlContent = `
+            const isRedrawPaid = commission.payment_status === 'fully_paid';
+            const hasRedrawLink = !isRedrawPaid && !!commission.razorpay_payment_link_url;
+            subject = isRedrawPaid
+                ? 'Redraw Payment Received! – Atharva Sherlekar Art'
+                : 'Your Redraw has Started! (70% Discount Applied) – Atharva Sherlekar Art';
+            htmlContent = isRedrawPaid ? `
+                <h1>Redraw Payment Received</h1>
+                <p>Hi ${commission.client_name},</p>
+                <p>Your <strong>redraw payment</strong> has been received and your portrait redraw is now queued to begin!</p>
+                <p>I will share work-in-progress (WIP) updates on your <a href="${baseUrl}/client/dashboard">Commission Dashboard</a> as your new piece comes to life.</p>
+                <br/>
+                <p>Best regards,</p>
+                <p><strong>Atharva Sherlekar</strong></p>
+            ` : `
                 <h1>Redraw in Progress</h1>
                 <p>Hi ${commission.client_name},</p>
                 <p>Atharva has officially approved and queued your <strong>portrait redraw</strong> with a 70% discount applied to the total value of your artwork (you only pay 30% of the total value).</p>
@@ -140,9 +151,8 @@ export async function sendCommissionStatusEmail(commission: CommissionData, stat
             subject = 'Your Artwork has Arrived! 🎨📦 (Important Unboxing Instructions) – Atharva Sherlekar Art';
             const basePrice = Number(commission.base_price || 0);
             const extrasTotal = Number(commission.extras_total || 0);
-            const rushFee = Number(commission.rush_fee || 0);
             const shippingCost = Number(commission.shipping_cost || 0);
-            const subtotal = (basePrice + extrasTotal + rushFee) || Number(commission.commission_amount || 0);
+            const subtotal = (basePrice + extrasTotal) || Number(commission.commission_amount || 0);
             const totalPaid = subtotal + shippingCost;
 
             const extrasList: string[] = [];
@@ -263,7 +273,7 @@ export async function sendCommissionStatusEmail(commission: CommissionData, stat
             `;
             break;
         case 'cancelled':
-            subject = 'Commission Cancelled & Refund Refined – Atharva Sherlekar Art';
+            subject = 'Commission Cancelled & Refund Initiated – Atharva Sherlekar Art';
             htmlContent = `
                 <h1>Commission Cancelled</h1>
                 <p>Hi ${commission.client_name},</p>
