@@ -18,6 +18,12 @@ import { loadRazorpay } from '@/lib/load-razorpay';
 import type { OfferData } from '@/lib/db/offers';
 import { ADMIN_EMAILS } from '@/lib/config/constants';
 import { PENDING_REFERRAL_KEY, type PendingReferral } from '@/components/features/ReferralTracker';
+import {
+    saveCommissionDraftFields,
+    saveCommissionDraftFiles,
+    loadCommissionDraft,
+    clearCommissionDraft,
+} from '@/lib/utils/commission-draft';
 
 const REF_LOCK_KEY = 'atharva_referral_lock';
 
@@ -209,6 +215,15 @@ export default function CommissionForm() {
     const [isBooked, setIsBooked] = useState<boolean>(false);
     const [rushFee, setRushFee] = useState<number>(0);
     const [isRushOrder, setIsRushOrder] = useState<boolean>(false);
+    const [phone, setPhone] = useState<string>('');
+    const [instagramId, setInstagramId] = useState<string>('');
+    const [address, setAddress] = useState<string>('');
+    const [notes, setNotes] = useState<string>('');
+    const [draftFilesUnavailable, setDraftFilesUnavailable] = useState<boolean>(false);
+    const [draftRestoredNotice, setDraftRestoredNotice] = useState<boolean>(false);
+    const draftLoadedRef = useRef(false);
+    const restoredPromosRef = useRef<string[] | null>(null);
+    const restoredPromosValidatedRef = useRef(false);
 
     const isAdmin = session?.user?.email ? ADMIN_EMAILS.includes(session.user.email.toLowerCase().trim()) : false;
 
@@ -468,18 +483,172 @@ export default function CommissionForm() {
         }
     }, []);
 
-    // Check Active Commission Status when authenticated
+    // Check Active Commission Status when authenticated (preserve guest-typed name)
     useEffect(() => {
         if (session?.user) {
-            setUserName(session.user.name || '');
+            setUserName(prev => (prev.trim() ? prev : (session.user?.name || '')));
             setUserEmail(session.user.email || '');
             checkActiveCommission();
         } else {
             setHasActive(false);
-            setUserName('');
             setUserEmail('');
         }
     }, [session?.user, checkActiveCommission]); // Specific dependencies to prevent loop
+
+    // Restore commission draft (fields from localStorage + photos/frame from IndexedDB) on mount
+    useEffect(() => {
+        let cancelled = false;
+        const urlPromo = new URLSearchParams(window.location.search).get('promo');
+
+        loadCommissionDraft().then(({ fields, files, indexedDbAvailable }) => {
+            if (cancelled) return;
+            if (!indexedDbAvailable) {
+                setDraftFilesUnavailable(true);
+            }
+
+            let hadDraft = false;
+            if (fields) {
+                hadDraft = true;
+                if (fields.userName) setUserName(fields.userName);
+                if (fields.phone) setPhone(fields.phone);
+                if (fields.instagramId) setInstagramId(fields.instagramId);
+                if (fields.address) setAddress(fields.address);
+                if (fields.notes) setNotes(fields.notes);
+                if (fields.selectedSize) setSelectedSize(fields.selectedSize);
+                if (typeof fields.peopleCount === 'number' && fields.peopleCount >= 1) setPeopleCount(fields.peopleCount);
+                if (typeof fields.detailedBackground === 'boolean') setDetailedBackground(fields.detailedBackground);
+                if (typeof fields.detailedClothes === 'boolean') setDetailedClothes(fields.detailedClothes);
+                if (typeof fields.timelapse === 'boolean') setTimelapse(fields.timelapse);
+                if (typeof fields.framing === 'boolean') setFraming(fields.framing);
+                if (typeof fields.consent === 'boolean') setConsent(fields.consent);
+                if (fields.neededByDate) setNeededByDate(fields.neededByDate);
+
+                if (Array.isArray(fields.promoCodes) && fields.promoCodes.some(c => Boolean(c))) {
+                    const nextPromos = [
+                        urlPromo ? urlPromo.toUpperCase() : (fields.promoCodes[0] || ''),
+                        fields.promoCodes[1] || '',
+                        fields.promoCodes[2] || '',
+                    ];
+                    setPromoCodes(nextPromos);
+                    restoredPromosRef.current = nextPromos;
+                }
+            }
+
+            if (files) {
+                if (Array.isArray(files.attachments) && files.attachments.length > 0) {
+                    setAttachments(files.attachments);
+                    hadDraft = true;
+                }
+                if (fields?.frameMeta || files.frameImage || files.frameSnapshot) {
+                    setFrameConfig({
+                        size: (fields?.frameMeta?.size || fields?.selectedSize || 'A4') as 'A5' | 'A4' | 'A3' | 'A2',
+                        orientation: fields?.frameMeta?.orientation || 'portrait',
+                        frameStyle: fields?.frameMeta?.frameStyle || 'minimal-black',
+                        mattingColor: fields?.frameMeta?.mattingColor || '#ffffff',
+                        mattingSize: fields?.frameMeta?.mattingSize ?? 40,
+                        frameWidth: fields?.frameMeta?.frameWidth ?? 20,
+                        image: files.frameImage || null,
+                        frameSnapshot: files.frameSnapshot || undefined,
+                    });
+                    hadDraft = true;
+                }
+            } else if (fields?.frameMeta) {
+                setFrameConfig({
+                    ...fields.frameMeta,
+                    image: null,
+                });
+            }
+
+            if (hadDraft && window.location.hash === '#commission-form') {
+                setDraftRestoredNotice(true);
+            }
+
+            draftLoadedRef.current = true;
+        });
+
+        // Ensure returning from Google OAuth or Magic Link lands directly on #commission-form
+        if (window.location.hash === '#commission-form') {
+            setTimeout(() => {
+                document.getElementById('commission-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }, 350);
+        }
+
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
+    // Re-validate restored promo codes once fingerprintHash settles
+    useEffect(() => {
+        if (!fingerprintHash || restoredPromosValidatedRef.current || !restoredPromosRef.current) return;
+        const urlPromo = new URLSearchParams(window.location.search).get('promo');
+        const codes = restoredPromosRef.current;
+        restoredPromosValidatedRef.current = true;
+        codes.forEach((code, idx) => {
+            if (code && !(idx === 0 && urlPromo)) {
+                validatePromo(code, idx, fingerprintHash);
+            }
+        });
+    }, [fingerprintHash, validatePromo]);
+
+    // Auto-save form field selections to localStorage (only after initial draft load)
+    useEffect(() => {
+        if (!draftLoadedRef.current || success || hasActive) return;
+        saveCommissionDraftFields({
+            userName,
+            phone,
+            instagramId,
+            address,
+            notes,
+            selectedSize,
+            peopleCount,
+            detailedBackground,
+            detailedClothes,
+            timelapse,
+            framing,
+            consent,
+            neededByDate,
+            promoCodes,
+            frameMeta: frameConfig
+                ? {
+                    size: frameConfig.size,
+                    orientation: frameConfig.orientation,
+                    frameStyle: frameConfig.frameStyle,
+                    mattingColor: frameConfig.mattingColor,
+                    mattingSize: frameConfig.mattingSize,
+                    frameWidth: frameConfig.frameWidth,
+                }
+                : null,
+        });
+    }, [
+        userName,
+        phone,
+        instagramId,
+        address,
+        notes,
+        selectedSize,
+        peopleCount,
+        detailedBackground,
+        detailedClothes,
+        timelapse,
+        framing,
+        consent,
+        neededByDate,
+        promoCodes,
+        frameConfig,
+        success,
+        hasActive,
+    ]);
+
+    // Auto-save uploaded reference photos and frame snapshot to IndexedDB
+    useEffect(() => {
+        if (!draftLoadedRef.current || success || hasActive) return;
+        saveCommissionDraftFiles(attachments, frameConfig).then((saved) => {
+            if (!saved && (attachments.length > 0 || frameConfig?.image || frameConfig?.frameSnapshot)) {
+                setDraftFilesUnavailable(true);
+            }
+        });
+    }, [attachments, frameConfig, success, hasActive]);
 
     // Unified self-referral detection moved to checkStorage within useEffect below to avoid conflicts.
     // This allows us to handle "Obvious" vs "Hidden" flagging consistently.
@@ -851,6 +1020,7 @@ export default function CommissionForm() {
             const responseData = await res.json();
             if (responseData.success) {
                 clearPendingReferral();
+                clearCommissionDraft();
                 // Lock browser silently for future self-referral detection (whether flagged or not)
                 localStorage.setItem(REF_LOCK_KEY, 'true');
             }
@@ -994,6 +1164,7 @@ export default function CommissionForm() {
                         turnstileRef.current?.reset();
                     } else {
                         clearPendingReferral();
+                        clearCommissionDraft();
                         setSuccess(true);
                         setLoading(false);
                         // Lock the browser for any future self-referrals
@@ -1375,18 +1546,7 @@ export default function CommissionForm() {
                     </AnimatePresence>
                 </div>
 
-                {authLoading ? (
-                    <div className="flex justify-center py-12">
-                        <Loader2 className="animate-spin text-neutral-500" size={32} />
-                    </div>
-                ) : !user ? (
-                    <div className="bg-surface border border-foreground/10 p-8 rounded-lg text-center">
-                        <h3 className="text-xl text-foreground mb-4">Sign in to request a commission</h3>
-                        <AuthOptions
-                            description="To ensure high-quality communication and tracking, please sign in with Google or use your email to receive a passwordless secure login link."
-                        />
-                    </div>
-                ) : hasActive ? (
+                {user && hasActive ? (
                     <div className="bg-surface border border-accent/20 p-8 rounded-lg text-center mt-8">
                         {activeStatus === 'accepted' ? (
                             <>
@@ -1468,6 +1628,23 @@ export default function CommissionForm() {
                         </Link>
                     </div>
                 ) : (
+                    <>
+                    {draftRestoredNotice && (
+                        <div className="mb-6 flex items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300">
+                            <span className="flex items-center gap-2">
+                                <CheckCircle size={16} className="shrink-0" />
+                                Welcome back! Your configured commission selections have been restored.
+                            </span>
+                            <button
+                                type="button"
+                                onClick={() => setDraftRestoredNotice(false)}
+                                className="p-1 rounded-md hover:bg-emerald-500/20 transition-colors"
+                                aria-label="Dismiss restored draft notice"
+                            >
+                                <X size={14} />
+                            </button>
+                        </div>
+                    )}
                     <form onSubmit={status === 'waitlist' ? handleWaitlistSubmit : handleSubmit} className="space-y-8">
                         {isAdmin && (
                             <div className="bg-orange-500/10 border border-orange-500/30 p-6 rounded-lg space-y-3 relative overflow-hidden">
@@ -1501,25 +1678,24 @@ export default function CommissionForm() {
                                     {user && <span className="text-[9px] text-accent flex items-center gap-1"><Lock size={10} /> VERIFIED</span>}
                                 </label>
                                 <input
-                                    required
+                                    required={!!user}
                                     id="email"
                                     name="email"
                                     type="email"
-                                    value={userEmail}
-                                    onChange={(e) => !user && setUserEmail(e.target.value)}
-                                    readOnly={!!user}
+                                    value={user ? userEmail : ''}
+                                    readOnly
                                     autoComplete="email"
-                                    className={`w-full bg-surface border p-4 rounded-md text-foreground focus:border-accent outline-none transition-colors ${user
-                                        ? 'border-accent/30 bg-accent/5 opacity-80 cursor-not-allowed text-neutral-400'
-                                        : 'border-foreground/10 hover:border-foreground/30'
+                                    className={`w-full bg-surface border p-4 rounded-md text-foreground focus:border-accent outline-none transition-colors cursor-not-allowed ${user
+                                        ? 'border-accent/30 bg-accent/5 opacity-80 text-neutral-500 dark:text-neutral-400'
+                                        : 'border-foreground/10 opacity-75 text-neutral-500 placeholder:text-neutral-500'
                                         }`}
-                                    placeholder="john@example.com"
+                                    placeholder="Auto-filled from your account after signing in below"
                                 />
-                                {user && (
-                                    <p className="text-[10px] text-neutral-500 uppercase tracking-wider">
-                                        Locked to your signed-in account
-                                    </p>
-                                )}
+                                <p className="text-[10px] text-neutral-500 uppercase tracking-wider">
+                                    {user
+                                        ? 'Locked to your signed-in account'
+                                        : 'Auto-fills and locks after you sign in below'}
+                                </p>
                             </div>
 
                             {/* Promo Code Inputs (Max 3) */}
@@ -1561,11 +1737,11 @@ export default function CommissionForm() {
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                             <div className="space-y-2">
                                 <label htmlFor="phone" className="text-xs uppercase tracking-widest text-neutral-600 dark:text-neutral-500 font-medium">Phone</label>
-                                <input required id="phone" name="phone" type="tel" autoComplete="tel" className="w-full bg-surface border border-foreground/10 p-4 rounded-md text-foreground focus:border-accent outline-none transition-colors" placeholder="+91 ... (Required for delivery)" />
+                                <input required id="phone" name="phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" className="w-full bg-surface border border-foreground/10 p-4 rounded-md text-foreground focus:border-accent outline-none transition-colors" placeholder="+91 ... (Required for delivery)" />
                             </div>
                             <div className="space-y-2">
                                 <label htmlFor="instagram_id" className="text-xs uppercase tracking-widest text-neutral-600 dark:text-neutral-500 font-medium">Instagram ID</label>
-                                <input id="instagram_id" name="instagram_id" type="text" autoComplete="off" className="w-full bg-surface border border-foreground/10 p-4 rounded-md text-foreground focus:border-accent outline-none transition-colors" placeholder="@username (Optional)" />
+                                <input id="instagram_id" name="instagram_id" type="text" value={instagramId} onChange={(e) => setInstagramId(e.target.value)} autoComplete="off" className="w-full bg-surface border border-foreground/10 p-4 rounded-md text-foreground focus:border-accent outline-none transition-colors" placeholder="@username (Optional)" />
                             </div>
                         </div>
 
@@ -2134,7 +2310,7 @@ export default function CommissionForm() {
 
                         <div className="space-y-2">
                             <label htmlFor="shipping_address" className="text-xs uppercase tracking-widest text-neutral-500">Shipping Address</label>
-                            <textarea id="shipping_address" required name="address" rows={3} autoComplete="street-address" className="w-full bg-surface border border-foreground/10 p-4 rounded-md text-foreground focus:border-accent outline-none transition-colors" placeholder="Full address with pincode" />
+                            <textarea id="shipping_address" required name="address" value={address} onChange={(e) => setAddress(e.target.value)} rows={3} autoComplete="street-address" className="w-full bg-surface border border-foreground/10 p-4 rounded-md text-foreground focus:border-accent outline-none transition-colors" placeholder="Full address with pincode" />
                         </div>
 
                         <div className="space-y-3">
@@ -2176,7 +2352,7 @@ export default function CommissionForm() {
 
                         <div className="space-y-2">
                             <label htmlFor="additional_notes" className="text-xs uppercase tracking-widest text-neutral-500">Additional Notes</label>
-                            <textarea id="additional_notes" name="notes" rows={3} autoComplete="off" className="w-full bg-surface border border-foreground/10 p-4 rounded-md text-foreground focus:border-accent outline-none transition-colors" placeholder="Any specific requests, deadlines, or links to more reference photos..." />
+                            <textarea id="additional_notes" name="notes" value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} autoComplete="off" className="w-full bg-surface border border-foreground/10 p-4 rounded-md text-foreground focus:border-accent outline-none transition-colors" placeholder="Any specific requests, deadlines, or links to more reference photos..." />
                         </div>
 
                         {error && <p className="text-red-400 text-sm text-center">{error}</p>}
@@ -2201,33 +2377,77 @@ export default function CommissionForm() {
                             </label>
                         </div>
 
-                        <div className="space-y-4">
-                            <AnimatePresence>
-                                <div className="flex justify-center items-center overflow-hidden">
-                                    <SafeTurnstile
-                                        ref={turnstileRef}
-                                        onSuccess={handleTurnstileSuccess}
-                                    />
-                                </div>
-                            </AnimatePresence>
+                        {user && !authLoading && (
+                            <div className="space-y-4">
+                                <AnimatePresence>
+                                    <div className="flex justify-center items-center overflow-hidden">
+                                        <SafeTurnstile
+                                            ref={turnstileRef}
+                                            onSuccess={handleTurnstileSuccess}
+                                        />
+                                    </div>
+                                </AnimatePresence>
 
-                            <button
-                                type="submit"
-                                disabled={loading ||
-                                    attachments.length === 0 ||
-                                    (!turnstileToken)}
-                                className="w-full bg-neutral-400 text-background font-black uppercase tracking-[0.2em] py-5 rounded-xl hover:bg-neutral-200 transition-all duration-300 disabled:opacity-30 disabled:hover:bg-neutral-400 shadow-xl flex items-center justify-center"
-                            >
-                                {loading ? (
-                                    <Loader2 className="animate-spin" />
-                                ) : status === 'waitlist' ? (
-                                    <>Pay ₹{Math.round(estimatedTotal * 0.25).toLocaleString()} & Join Waitlist</>
-                                ) : (
-                                    'Submit Request'
-                                )}
-                            </button>
-                        </div>
+                                <button
+                                    type="submit"
+                                    disabled={loading ||
+                                        attachments.length === 0 ||
+                                        (!turnstileToken)}
+                                    className="w-full bg-neutral-400 text-background font-black uppercase tracking-[0.2em] py-5 rounded-xl hover:bg-neutral-200 transition-all duration-300 disabled:opacity-30 disabled:hover:bg-neutral-400 shadow-xl flex items-center justify-center"
+                                >
+                                    {loading ? (
+                                        <Loader2 className="animate-spin" />
+                                    ) : status === 'waitlist' ? (
+                                        <>Pay ₹{Math.round(estimatedTotal * 0.25).toLocaleString()} & Join Waitlist</>
+                                    ) : (
+                                        'Submit Request'
+                                    )}
+                                </button>
+                            </div>
+                        )}
                     </form>
+
+                    {/* Rendered outside <form> so AuthOptions' internal email form is never nested */}
+                    {authLoading && (
+                        <div className="mt-8 flex items-center justify-center gap-3 rounded-2xl border border-foreground/10 bg-surface p-6 text-sm text-neutral-500">
+                            <Loader2 className="animate-spin" size={18} />
+                            <span>Checking your account status...</span>
+                        </div>
+                    )}
+
+                    {!authLoading && !user && (
+                        <div className="mt-8 rounded-2xl border border-foreground/10 bg-surface p-6 sm:p-8 shadow-sm space-y-5">
+                            <div className="text-center space-y-2">
+                                <h3 className="font-serif text-xl sm:text-2xl text-foreground">
+                                    {status === 'waitlist'
+                                        ? 'Ready to reserve your waitlist slot?'
+                                        : 'Ready to send your request?'}
+                                </h3>
+                                {estimatedTotal > 0 && (
+                                    <div className="inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-accent/30 bg-accent/10 px-4 py-1.5 text-xs font-semibold text-foreground dark:text-accent">
+                                        <span>Total Estimate: ₹{Math.round(estimatedTotal).toLocaleString()}</span>
+                                        <span className="opacity-40">|</span>
+                                        <span>
+                                            {status === 'waitlist'
+                                                ? `25% Reservation Fee: ₹${Math.round(estimatedTotal * 0.25).toLocaleString()}`
+                                                : `50% Deposit (after approval): ₹${Math.round(estimatedTotal / 2).toLocaleString()}`}
+                                        </span>
+                                    </div>
+                                )}
+                                {draftFilesUnavailable && (
+                                    <p className="text-xs text-amber-600 dark:text-amber-400 pt-1">
+                                        Note: Your browser restricted local file storage. Your text and frame choices are saved, though you may need to re-attach reference photos after signing in.
+                                    </p>
+                                )}
+                            </div>
+                            <AuthOptions
+                                callbackUrl="/#commission-form"
+                                description="Sign in with Google or a secure email link to submit your configured commission. Your selections are saved."
+                                compact
+                            />
+                        </div>
+                    )}
+                    </>
                 )}
             </div>
 

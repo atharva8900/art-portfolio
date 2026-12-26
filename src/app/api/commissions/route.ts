@@ -44,7 +44,14 @@ function getClientIP(request: NextRequest): string {
 export async function POST(request: NextRequest) {
     try {
         const session = await getServerSession(authOptions);
-        const submitterEmail = session?.user?.email || null;
+        const submitterEmail = session?.user?.email?.trim().toLowerCase() || null;
+
+        if (!submitterEmail) {
+            return NextResponse.json(
+                { error: 'Please sign in to submit a commission request.' },
+                { status: 401 }
+            );
+        }
 
         const jsonBody = await request.json();
         const result = commissionSchema.safeParse(jsonBody);
@@ -93,6 +100,13 @@ export async function POST(request: NextRequest) {
             fingerprint_hash,
             submitted_at,
         } = result.data;
+
+        if (email.trim().toLowerCase() !== submitterEmail) {
+            return NextResponse.json(
+                { error: 'Submitted email must match your signed-in account.' },
+                { status: 403 }
+            );
+        }
 
         // Turnstile Verification ---
         if (!turnstile_token) {
@@ -204,14 +218,8 @@ export async function POST(request: NextRequest) {
                     }, { status: 400 });
                 }
 
-                // Get current user ID if authenticated via NextAuth
-                let currentUserId: string | undefined;
-                try {
-                    const session = await getServerSession(authOptions);
-                    currentUserId = session?.user?.email || undefined;
-                } catch {
-                    currentUserId = undefined;
-                }
+                // Reuse already-verified session email from the top of the handler
+                const currentUserId = submitterEmail;
 
                 // Get referral information first for comparison
                 referralInfo = await getReferralByCode(referral_code);
