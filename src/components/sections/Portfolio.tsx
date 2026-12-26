@@ -86,6 +86,9 @@ export default function Portfolio() {
         }
     };
 
+    const getArtworkAlt = (art: Artwork) =>
+        `${art.title} - Hand-drawn realistic graphite portrait${art.size ? ` (${art.size})` : ''} by Atharva Sherlekar`;
+
     const handleImageLoad = () => {
         setIsImageLoading(false);
         if (selectedArtwork) {
@@ -146,7 +149,7 @@ export default function Portfolio() {
                                             <div className="absolute inset-0 z-0 hidden md:block">
                                                 <MotionImage
                                                     src={art.reference_image_url}
-                                                    alt={`Reference for ${art.title}`}
+                                                    alt={`Reference photo for ${art.title} custom graphite portrait`}
                                                     fill
                                                     className="object-cover opacity-0 group-hover:opacity-100 transition-opacity duration-700"
                                                     sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
@@ -166,7 +169,7 @@ export default function Portfolio() {
                                         >
                                             <MotionImage
                                                 src={art.image_url}
-                                                alt={art.title}
+                                                alt={getArtworkAlt(art)}
                                                 fill
                                                 className="object-cover"
                                                 sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
@@ -292,7 +295,11 @@ export default function Portfolio() {
                                                     layout: { type: "spring", stiffness: 300, damping: 30 }
                                                 }}
                                                 src={viewMode === 'final' ? selectedArtwork.image_url : selectedArtwork.reference_image_url}
-                                                alt={selectedArtwork.title}
+                                                alt={
+                                                    viewMode === 'final'
+                                                        ? getArtworkAlt(selectedArtwork)
+                                                        : `Reference photo for ${selectedArtwork.title} custom graphite portrait`
+                                                }
                                                 className="max-h-[58vh] md:max-h-[70vh] w-auto h-auto object-contain shadow-2xl rounded-lg"
                                                 onLoad={handleImageLoad}
                                             />

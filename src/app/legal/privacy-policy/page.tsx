@@ -1,6 +1,31 @@
-export const metadata = {
-    title: "Privacy Policy | Atharva Sherlekar Art",
-    description: "Privacy Policy for Atharva Sherlekar Art regarding personal information and client reference photos.",
+import type { Metadata } from 'next';
+import { getBaseUrl } from '@/lib/utils/utils';
+
+const baseUrl = getBaseUrl();
+const pageDescription =
+    'Privacy Policy for Atharva Sherlekar Art regarding personal information and client reference photos.';
+
+export const metadata: Metadata = {
+    title: 'Privacy Policy',
+    description: pageDescription,
+    alternates: {
+        canonical: '/legal/privacy-policy',
+    },
+    openGraph: {
+        type: 'website',
+        locale: 'en_US',
+        url: `${baseUrl}/legal/privacy-policy`,
+        siteName: 'Atharva Sherlekar Art',
+        title: 'Privacy Policy | Atharva Sherlekar Art',
+        description: pageDescription,
+        images: [{ url: '/opengraph-image', width: 1200, height: 630, alt: 'Atharva Sherlekar Art - Graphite Portrait Artist' }],
+    },
+    twitter: {
+        card: 'summary_large_image',
+        title: 'Privacy Policy | Atharva Sherlekar Art',
+        description: pageDescription,
+        images: ['/twitter-image'],
+    },
 };
 
 import { ARTIST_EMAIL } from '@/lib/config/constants';

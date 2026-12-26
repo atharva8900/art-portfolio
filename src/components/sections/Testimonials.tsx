@@ -50,7 +50,7 @@ const Testimonials = () => {
                         <div className="relative z-10 rounded-2xl overflow-hidden shadow-2xl border border-foreground/5 bg-surface max-w-sm">
                             <Image
                                 src="/images/testimonial_1.jpg"
-                                alt="Happy client holding their custom graphite sketch"
+                                alt="Shubham Paste holding his custom hand-drawn realistic graphite portrait birthday gift by Atharva Sherlekar"
                                 width={800}
                                 height={1000}
                                 className="w-full h-auto object-cover scale-105 hover:scale-100 transition-transform duration-700"

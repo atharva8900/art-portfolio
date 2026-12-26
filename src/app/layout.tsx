@@ -15,26 +15,39 @@ const TurnstileScript = dynamic(() => import('@/components/shared/TurnstileScrip
 import DeviceGuard from '@/components/shared/DeviceGuard';
 
 import { getBaseUrl } from '@/lib/utils/utils';
+import { ARTIST_EMAIL, ARTIST_INSTAGRAM } from '@/lib/config/constants';
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: 'swap', preload: true });
 const cinzel = Cinzel({ subsets: ["latin"], variable: "--font-cinzel", display: 'swap', preload: true });
 
 const baseUrl = getBaseUrl();
+const instagramUrl = ARTIST_INSTAGRAM.startsWith('http')
+  ? ARTIST_INSTAGRAM
+  : `https://www.instagram.com/${ARTIST_INSTAGRAM}/`;
 
 export const metadata: Metadata = {
   title: {
     template: '%s | Atharva Sherlekar Art',
     default: 'Atharva Sherlekar Art - Realistic Graphite Portrait Artist',
   },
-  description: "Turn your photos into hyper-realistic hand-drawn graphite portraits. Custom artwork commissions by Atharva Sherlekar Art.",
+  description: "Custom hand-drawn graphite portraits from your photos. Realistic pencil sketches for birthdays, anniversaries & gifts, shipped across India & worldwide.",
   metadataBase: new URL(baseUrl),
-  alternates: {
-    canonical: '/',
-  },
   verification: {
     google: "ASoU69R0hNMIj9upMwU-aDekM-VwyNFSPcMfFm0WIp0",
   },
-  keywords: ["graphite portrait", "pencil sketch", "custom artwork", "hand drawn portrait", "commission artist", "realistic drawing", "portrait artist india"],
+  keywords: [
+    "graphite portrait",
+    "custom graphite portrait",
+    "pencil sketch commission",
+    "custom artwork",
+    "hand drawn portrait",
+    "handmade birthday gift",
+    "anniversary gift portrait",
+    "commission artist",
+    "realistic drawing",
+    "portrait artist india",
+    "worldwide portrait delivery",
+  ],
   authors: [{ name: "Atharva Sherlekar Art" }],
   creator: "Atharva Sherlekar Art",
   openGraph: {
@@ -43,21 +56,12 @@ export const metadata: Metadata = {
     url: baseUrl,
     siteName: "Atharva Sherlekar Art",
     title: "Atharva Sherlekar Art - Realistic Graphite Portrait Artist",
-    description: "Turn your photos into hyper-realistic hand-drawn graphite portraits.",
-    images: [
-      {
-        url: "/images/spiderman_andrew_final.jpg",
-        width: 1200,
-        height: 630,
-        alt: "Tobey Maguire Portrait by Atharva Sherlekar",
-      },
-    ],
+    description: "Custom hand-drawn graphite portraits from your photos. Realistic pencil sketches for birthdays, anniversaries & gifts, shipped across India & worldwide.",
   },
   twitter: {
     card: "summary_large_image",
     title: "Atharva Sherlekar Art - Realistic Graphite Portrait Artist",
-    description: "Turn your photos into hyper-realistic hand-drawn graphite portraits.",
-    images: ["/images/spiderman_andrew_final.jpg"],
+    description: "Custom hand-drawn graphite portraits from your photos. Realistic pencil sketches for birthdays, anniversaries & gifts, shipped across India & worldwide.",
   },
 };
 
@@ -102,10 +106,28 @@ export default function RootLayout({
               dangerouslySetInnerHTML={{
                 __html: JSON.stringify({
                   "@context": "https://schema.org",
-                  "@type": "WebSite",
-                  "name": "Atharva Sherlekar Art",
-                  "alternateName": ["Atharva Sherlekar", "Atharva's Art"],
-                  "url": baseUrl,
+                  "@graph": [
+                    {
+                      "@type": "WebSite",
+                      "@id": `${baseUrl}/#website`,
+                      "name": "Atharva Sherlekar Art",
+                      "alternateName": ["Atharva Sherlekar", "Atharva's Art"],
+                      "url": baseUrl,
+                    },
+                    {
+                      "@type": "Person",
+                      "@id": `${baseUrl}/#person`,
+                      "name": "Atharva Sherlekar",
+                      "alternateName": "Atharva Sherlekar Art",
+                      "jobTitle": "Graphite Portrait Artist",
+                      "url": baseUrl,
+                      "email": ARTIST_EMAIL,
+                      "sameAs": [
+                        instagramUrl,
+                        "https://www.youtube.com/@atharva_sherlekar_art",
+                      ],
+                    },
+                  ],
                 }),
               }}
             />

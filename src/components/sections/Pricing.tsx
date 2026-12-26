@@ -109,7 +109,7 @@ export default function Pricing() {
                             whileInView="visible"
                             viewport={{ once: false }}
                         >
-                            <h2 className="font-serif text-3xl md:text-4xl text-foreground mb-8">Portrait Pricing</h2>
+                            <h3 className="font-serif text-3xl md:text-4xl text-foreground mb-8">Portrait Pricing</h3>
 
                             {pricingData.isEarlyAccess && (
                                 <motion.div
@@ -190,7 +190,7 @@ export default function Pricing() {
                             viewport={{ once: false }}
                             className="h-full flex flex-col"
                         >
-                            <h2 className="font-serif text-3xl md:text-4xl text-foreground mb-8">Policies</h2>
+                            <h3 className="font-serif text-3xl md:text-4xl text-foreground mb-8">Policies</h3>
 
                             <ul className="flex-1 flex flex-col gap-5 md:gap-0 md:justify-between">
                                 {policyItems.map((policy, idx) => (

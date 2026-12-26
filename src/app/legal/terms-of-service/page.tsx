@@ -1,6 +1,31 @@
-export const metadata = {
-    title: "Terms of Service | Atharva Sherlekar Art",
-    description: "Terms and conditions for commissioning custom artwork from Atharva Sherlekar.",
+import type { Metadata } from 'next';
+import { getBaseUrl } from '@/lib/utils/utils';
+
+const baseUrl = getBaseUrl();
+const pageDescription =
+    'Terms and conditions for commissioning custom artwork from Atharva Sherlekar.';
+
+export const metadata: Metadata = {
+    title: 'Terms of Service',
+    description: pageDescription,
+    alternates: {
+        canonical: '/legal/terms-of-service',
+    },
+    openGraph: {
+        type: 'website',
+        locale: 'en_US',
+        url: `${baseUrl}/legal/terms-of-service`,
+        siteName: 'Atharva Sherlekar Art',
+        title: 'Terms of Service | Atharva Sherlekar Art',
+        description: pageDescription,
+        images: [{ url: '/opengraph-image', width: 1200, height: 630, alt: 'Atharva Sherlekar Art - Graphite Portrait Artist' }],
+    },
+    twitter: {
+        card: 'summary_large_image',
+        title: 'Terms of Service | Atharva Sherlekar Art',
+        description: pageDescription,
+        images: ['/twitter-image'],
+    },
 };
 
 export default function TermsOfService() {

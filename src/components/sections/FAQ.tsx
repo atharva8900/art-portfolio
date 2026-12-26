@@ -4,41 +4,40 @@ import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { HelpCircle, ChevronDown, Plus, Minus } from 'lucide-react';
 import Link from 'next/link';
+import { COMMISSION_FAQS, type FaqItem } from '@/lib/config/faq';
 
-const faqs = [
-    {
-        question: "How does the waitlist work?",
-        answer: "When main slots are full, you can reserve a spot with a **25% non-refundable fee**. When a slot opens, I'll notify you to pay the remaining 25% (total 50% deposit) to start work."
-    },
-    {
-        question: "How long does a portrait take?",
-        answer: "Typically **2-4 weeks** depending on size (A5/A4/A3/A2) and complexity. I'll provide a specific estimate when your commission is accepted."
-    },
-    {
-        question: "What payment methods are accepted?",
-        answer: "I use **Razorpay**, which supports UPI, Bank Transfers, Credit/Debit cards, and other online payment options."
-    },
-    {
-        question: "Do you ship internationally?",
-        answer: "Yes! I ship **all over India and worldwide**. Shipping costs are calculated based on your **location and the weight** of the parcel."
-    },
-    {
-        question: "Can I see progress updates?",
-        answer: "Yes, I send a **rough sketch for approval** before starting the final rendering. I upload it in your **commission dashboard** where you can access it and track your order status."
-    },
-    {
-        question: "What kind of photo should I provide?",
-        answer: "High-resolution photos with **clear lighting and visible facial features** work best. Avoid blurry or heavily filtered images."
-    },
-    {
-        question: "Is the deposit refundable?",
-        answer: (
-            <span>
-                Your initial payment is <strong>100% refundable if cancelled within 48 hours</strong>. After that period, or once work has begun, it becomes non-refundable as it secures materials and dedicated time. Please <Link href="/legal/refund-policy" className="text-secondary dark:text-accent font-medium underline underline-offset-4 hover:text-foreground transition-colors">read our full refund policy</Link> for more details.
-            </span>
-        )
+function renderBoldSegments(text: string, keyPrefix: string) {
+    const parts = text.split(/(\*\*.*?\*\*)/g);
+    return parts.map((part, i) => {
+        if (part.startsWith('**') && part.endsWith('**')) {
+            return (
+                <strong key={`${keyPrefix}-${i}`} className="text-foreground dark:text-neutral-200">
+                    {part.slice(2, -2)}
+                </strong>
+            );
+        }
+        return <span key={`${keyPrefix}-${i}`}>{part}</span>;
+    });
+}
+
+function renderFaqAnswer(faq: FaqItem) {
+    if (!faq.link) {
+        return <p>{renderBoldSegments(faq.answer, 'p')}</p>;
     }
-];
+    const [before, after] = faq.answer.split(faq.link.placeholder);
+    return (
+        <span>
+            {renderBoldSegments(before, 'before')}
+            <Link
+                href={faq.link.href}
+                className="text-secondary dark:text-accent font-medium underline underline-offset-4 hover:text-foreground transition-colors"
+            >
+                {faq.link.label}
+            </Link>
+            {after ? renderBoldSegments(after, 'after') : null}
+        </span>
+    );
+}
 
 export default function FAQ() {
     const [isOpen, setIsOpen] = useState(false);
@@ -80,7 +79,7 @@ export default function FAQ() {
                             className="overflow-hidden"
                         >
                             <div className="mt-8 pt-8 border-t border-foreground/5 space-y-4">
-                                {faqs.map((faq, idx) => {
+                                {COMMISSION_FAQS.map((faq, idx) => {
                                     const isItemOpen = openIndex === idx;
                                     return (
                                         <div key={idx} className="border-b border-foreground/5 last:border-0 pb-4">
@@ -105,11 +104,7 @@ export default function FAQ() {
                                                         className="overflow-hidden"
                                                     >
                                                         <div className="text-neutral-500 dark:text-neutral-400 leading-relaxed text-sm md:text-base pb-4 pr-8">
-                                                            {typeof faq.answer === 'string' ? (
-                                                                <p dangerouslySetInnerHTML={{ __html: faq.answer.replace(/\*\*(.*?)\*\*/g, '<strong class="text-foreground dark:text-neutral-200">$1</strong>') }} />
-                                                            ) : (
-                                                                faq.answer
-                                                            )}
+                                                            {renderFaqAnswer(faq)}
                                                         </div>
                                                     </motion.div>
                                                 )}

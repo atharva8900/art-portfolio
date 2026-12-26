@@ -1,6 +1,31 @@
-export const metadata = {
-    title: "Refund & Cancellation Policy | Atharva Sherlekar Art",
-    description: "Refund, cancellation, and damage policy for custom portrait commissions by Atharva Sherlekar.",
+import type { Metadata } from 'next';
+import { getBaseUrl } from '@/lib/utils/utils';
+
+const baseUrl = getBaseUrl();
+const pageDescription =
+    'Refund, cancellation, and damage policy for custom portrait commissions by Atharva Sherlekar.';
+
+export const metadata: Metadata = {
+    title: 'Refund & Cancellation Policy',
+    description: pageDescription,
+    alternates: {
+        canonical: '/legal/refund-policy',
+    },
+    openGraph: {
+        type: 'website',
+        locale: 'en_US',
+        url: `${baseUrl}/legal/refund-policy`,
+        siteName: 'Atharva Sherlekar Art',
+        title: 'Refund & Cancellation Policy | Atharva Sherlekar Art',
+        description: pageDescription,
+        images: [{ url: '/opengraph-image', width: 1200, height: 630, alt: 'Atharva Sherlekar Art - Graphite Portrait Artist' }],
+    },
+    twitter: {
+        card: 'summary_large_image',
+        title: 'Refund & Cancellation Policy | Atharva Sherlekar Art',
+        description: pageDescription,
+        images: ['/twitter-image'],
+    },
 };
 
 export default function RefundPolicy() {
