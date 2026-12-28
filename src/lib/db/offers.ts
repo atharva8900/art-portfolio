@@ -11,7 +11,8 @@ export interface OfferData {
     expires_at: string | null;
     free_extras: {
         delivery?: boolean;
-        timelapse?: boolean;
+        full_portrait?: boolean;
+        timelapse?: boolean; // Legacy optional flag for historical offers
         background?: boolean;
         framing?: boolean;
         packaging?: boolean;

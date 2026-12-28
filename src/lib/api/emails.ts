@@ -114,7 +114,7 @@ export async function sendCommissionStatusEmail(commission: CommissionData, stat
                 <p>Your <strong>final invoice</strong> is now ready. It includes:</p>
                 <ul>
                     <li>The remaining 50% of the portrait price</li>
-                    <li>Any add-ons (Detailed background/Timelapse)</li>
+                    <li>Any add-ons (Detailed background / Detailed clothes / Full portrait)</li>
                     <li>Actual Delivery/Shipping costs via DTDC</li>
                 </ul>
                 
@@ -158,6 +158,8 @@ export async function sendCommissionStatusEmail(commission: CommissionData, stat
             const extrasList: string[] = [];
             if (commission.framing) extrasList.push('Frame & Mount Protection');
             if (commission.detailed_background) extrasList.push('Detailed Background');
+            if (commission.detailed_clothes) extrasList.push('Detailed Clothes');
+            if (commission.full_portrait) extrasList.push('Full Portrait');
             if (commission.timelapse_recording) extrasList.push('Timelapse Video Recording');
             if (commission.rush_fee && commission.rush_fee > 0) extrasList.push(`Rush Order Processing (₹${commission.rush_fee.toLocaleString('en-IN')})`);
 

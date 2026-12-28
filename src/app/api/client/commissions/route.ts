@@ -8,6 +8,7 @@ import {
     calculatePackagingPrice,
     calculateDetailedBackgroundPrice,
     calculateDetailedClothesPrice,
+    calculateFullPortraitPrice,
     FRAMING_PRICES,
     EARLY_ACCESS_PRICES,
     REGULAR_PRICES,
@@ -49,6 +50,7 @@ export async function GET() {
             const extras: string[] = [];
             const offers: OfferData[] = [];
             let hasFreeBackground = false;
+            let hasFreeFullPortrait = false;
             let hasFreeTimelapse = false;
             let hasFreeFraming = false;
             let hasFreeDelivery = false;
@@ -61,6 +63,7 @@ export async function GET() {
                         if (offer) {
                             offers.push(offer);
                             if (offer.free_extras?.background) hasFreeBackground = true;
+                            if (offer.free_extras?.full_portrait) hasFreeFullPortrait = true;
                             if (offer.free_extras?.timelapse) hasFreeTimelapse = true;
                             if (offer.free_extras?.framing) hasFreeFraming = true;
                             if (offer.free_extras?.delivery) hasFreeDelivery = true;
@@ -97,6 +100,10 @@ export async function GET() {
             if (c.detailed_clothes) {
                 const clothesFee = calculateDetailedClothesPrice(portraitPriceOriginal);
                 extras.push(`Detailed Clothes (+₹${clothesFee})`);
+            }
+            if (c.full_portrait) {
+                const fullPortraitFee = calculateFullPortraitPrice(portraitPriceOriginal);
+                extras.push(`Full Portrait ${hasFreeFullPortrait ? '(FREE)' : `(+₹${fullPortraitFee})`}`);
             }
             if (c.timelapse_recording) {
                 extras.push(`Timelapse Recording ${hasFreeTimelapse ? '(FREE)' : '(+₹500)'}`);

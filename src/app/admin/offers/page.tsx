@@ -440,7 +440,7 @@ function OfferListView({ offers, onDelete, onEdit, onShowQR, showNotification, e
                                     .filter(([, v]) => v)
                                     .map(([k]) => (
                                         <span key={k} className="text-[10px] px-2 py-0.5 rounded-full bg-accent/10 border border-accent/20 text-accent font-medium uppercase tracking-wider">
-                                            Free {k}
+                                            Free {k.replace(/_/g, ' ')}
                                         </span>
                                     ))}
                             </div>
@@ -528,7 +528,7 @@ function OfferModal({ onClose, onSuccess, editOffer }: { onClose: () => void, on
         expiry_time: editOffer?.expires_at ? new Date(editOffer.expires_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '23:59',
         free_extras: {
             delivery: editOffer?.free_extras?.delivery || false,
-            timelapse: editOffer?.free_extras?.timelapse || false,
+            full_portrait: editOffer?.free_extras?.full_portrait || false,
             background: editOffer?.free_extras?.background || false,
             framing: editOffer?.free_extras?.framing || false,
             packaging: editOffer?.free_extras?.packaging || false,
@@ -750,7 +750,7 @@ function OfferModal({ onClose, onSuccess, editOffer }: { onClose: () => void, on
                                                 : 'bg-foreground/5 border-foreground/10 text-neutral-500'
                                                 }`}
                                         >
-                                            <span className="text-xs font-bold uppercase tracking-widest">{key}</span>
+                                            <span className="text-xs font-bold uppercase tracking-widest">{key.replace(/_/g, ' ')}</span>
                                             {formData.free_extras[key as keyof typeof formData.free_extras] ? <Check size={14} /> : <Plus size={14} opacity={0.2} />}
                                         </button>
 

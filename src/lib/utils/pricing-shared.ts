@@ -88,6 +88,20 @@ export function calculateDetailedClothesPrice(portraitPrice: number): number {
     return portraitPrice;
 }
 
+export const FULL_PORTRAIT_ALLOWED_SIZES = ['A4', 'A3', 'A2'] as const;
+
+export function isFullPortraitAllowed(size: string): boolean {
+    return size !== 'A5';
+}
+
+/**
+ * Calculates the Full Portrait add-on price based on total portrait person price (0.5x portrait price, rounded up).
+ * Only available for A4, A3, and A2 paper sizes.
+ */
+export function calculateFullPortraitPrice(portraitPrice: number): number {
+    return Math.ceil(portraitPrice * 0.5);
+}
+
 // Size-based minimum creation lead time (in days from queue start)
 export const SIZE_MIN_LEAD_DAYS: Record<'A5' | 'A4' | 'A3' | 'A2', number> = {
     A5: 7,

@@ -23,7 +23,7 @@ export interface CommissionDraftFields {
     peopleCount: number;
     detailedBackground: boolean;
     detailedClothes: boolean;
-    timelapse: boolean;
+    fullPortrait?: boolean;
     framing: boolean;
     consent: boolean;
     neededByDate: string;

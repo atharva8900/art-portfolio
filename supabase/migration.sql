@@ -28,6 +28,8 @@ CREATE TABLE public.commissions (
     size TEXT NOT NULL,
     number_of_people TEXT NOT NULL,
     detailed_background BOOLEAN DEFAULT FALSE,
+    detailed_clothes BOOLEAN DEFAULT FALSE,
+    full_portrait BOOLEAN DEFAULT FALSE,
     timelapse_recording BOOLEAN DEFAULT FALSE,
     framing BOOLEAN DEFAULT FALSE,
     consent BOOLEAN DEFAULT FALSE,

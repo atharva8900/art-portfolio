@@ -13,7 +13,7 @@ import {
 import { saveCommission, generateCommissionId, getActiveWorkloadCount, getPendingReviewCount, hasActiveCommission, getActiveCommissionCount, CommissionData } from '@/lib/db/commissions';
 import { getAvailability } from '@/lib/db/availability';
 import { getPriceForSize, calculatePortraitPrice, FRAMING_PRICES, calculatePackagingPrice } from '@/lib/utils/pricing';
-import { SIZE_MIN_LEAD_DAYS, SIZE_RUSH_WINDOWS, parseLocalDate, formatLocalDate, calculateDetailedBackgroundPrice, calculateDetailedClothesPrice } from '@/lib/utils/pricing-shared';
+import { SIZE_MIN_LEAD_DAYS, SIZE_RUSH_WINDOWS, parseLocalDate, formatLocalDate, calculateDetailedBackgroundPrice, calculateDetailedClothesPrice, calculateFullPortraitPrice, isFullPortraitAllowed } from '@/lib/utils/pricing-shared';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth/auth';
 import { sendDiscordNotification } from '@/lib/api/discord';
@@ -74,7 +74,7 @@ export async function POST(request: NextRequest) {
             address,
             detailed_background,
             detailed_clothes,
-            timelapse_recording,
+            full_portrait,
             framing,
             consent,
             notes,
@@ -348,7 +348,7 @@ export async function POST(request: NextRequest) {
         // Fetch Offers for server-side validation and pricing
         const validOffers: OfferData[] = [];
         let hasFreeBackground = false;
-        let hasFreeTimelapse = false;
+        let hasFreeFullPortrait = false;
         let hasFreeFraming = false;
         let hasFreePackaging = false;
         let appliedOffersEmailDraft = '';
@@ -386,27 +386,35 @@ export async function POST(request: NextRequest) {
                         appliedOffersEmailDraft += `- Applied Offer (${offer.code}): -${offer.discount_percent}%\n`;
                     }
                     if (offer.free_extras?.background) hasFreeBackground = true;
-                    if (offer.free_extras?.timelapse) hasFreeTimelapse = true;
+                    if (offer.free_extras?.full_portrait) hasFreeFullPortrait = true;
                     if (offer.free_extras?.framing) hasFreeFraming = true;
                     if (offer.free_extras?.packaging) hasFreePackaging = true;
                 }
             }
         }
 
+        // Enforce server-side: Full Portrait is unavailable on A5 paper
+        if (full_portrait && !isFullPortraitAllowed(size)) {
+            return NextResponse.json({
+                error: 'Full Portrait is not available on A5 paper. Please select A4, A3, or A2.'
+            }, { status: 400 });
+        }
+        const isFullPortrait = !!full_portrait && isFullPortraitAllowed(size);
+
         const backgroundCostOriginal = detailed_background ? calculateDetailedBackgroundPrice(basePriceForOne) : 0;
         const clothesCostOriginal = detailed_clothes ? calculateDetailedClothesPrice(totalBasePriceOriginal) : 0;
-        const timelapseCostOriginal = timelapse_recording ? 500 : 0;
+        const fullPortraitCostOriginal = isFullPortrait ? calculateFullPortraitPrice(totalBasePriceOriginal) : 0;
         const framingCostOriginal = framing ? FRAMING_PRICES[size as 'A5' | 'A4' | 'A3' | 'A2'] : 0;
         const packagingCostOriginal = calculatePackagingPrice(size as 'A5' | 'A4' | 'A3' | 'A2', !!framing);
-        const totalAmountOriginal = Math.round(totalBasePriceOriginal + backgroundCostOriginal + clothesCostOriginal + timelapseCostOriginal + framingCostOriginal + packagingCostOriginal + rushFee);
+        const totalAmountOriginal = Math.round(totalBasePriceOriginal + backgroundCostOriginal + clothesCostOriginal + fullPortraitCostOriginal + framingCostOriginal + packagingCostOriginal + rushFee);
 
         const backgroundCost = (detailed_background && !hasFreeBackground) ? calculateDetailedBackgroundPrice(basePriceForOne) : 0;
         const clothesCost = detailed_clothes ? calculateDetailedClothesPrice(totalBasePriceOriginal) : 0;
-        const timelapseCost = (timelapse_recording && !hasFreeTimelapse) ? 500 : 0;
+        const fullPortraitCost = (isFullPortrait && !hasFreeFullPortrait) ? calculateFullPortraitPrice(totalBasePriceOriginal) : 0;
         const framingCost = (framing && !hasFreeFraming) ? FRAMING_PRICES[size as 'A5' | 'A4' | 'A3' | 'A2'] : 0;
         const packagingCost = hasFreePackaging ? 0 : packagingCostOriginal;
 
-        const totalAmount = Math.round(totalBasePrice + backgroundCost + clothesCost + timelapseCost + framingCost + packagingCost + rushFee);
+        const totalAmount = Math.round(totalBasePrice + backgroundCost + clothesCost + fullPortraitCost + framingCost + packagingCost + rushFee);
         const totalSavings = totalAmountOriginal - totalAmount;
         const baseDiscountAmount = Math.round(totalBasePriceOriginal - totalBasePrice);
 
@@ -484,8 +492,8 @@ export async function POST(request: NextRequest) {
             }
         }
 
-        const extrasTotal = backgroundCost + clothesCost + timelapseCost + framingCost + packagingCost + rushFee;
-        const commissionableAmount = totalBasePrice + backgroundCost + clothesCost;
+        const extrasTotal = backgroundCost + clothesCost + fullPortraitCost + framingCost + packagingCost + rushFee;
+        const commissionableAmount = totalBasePrice + backgroundCost + clothesCost + fullPortraitCost;
         const referrersShare = commissionEligible ? Math.round(commissionableAmount * 0.20) : 0;
 
         // Construct Email Draft for Artist (to copy-paste to client)
@@ -497,7 +505,7 @@ export async function POST(request: NextRequest) {
             `- Base Price (${size}, ${number_of_people} people): ₹${totalBasePriceOriginal}\n` +
             (detailed_background ? `- Detailed Background: ₹${backgroundCostOriginal} ${hasFreeBackground ? '(FREE)' : ''}\n` : '') +
             (detailed_clothes ? `- Detailed Clothes: ₹${clothesCostOriginal}\n` : '') +
-            (timelapse_recording ? `- Timelapse Recording: ₹500 ${hasFreeTimelapse ? '(FREE)' : ''}\n` : '') +
+            (isFullPortrait ? `- Full Portrait: ₹${fullPortraitCostOriginal} ${hasFreeFullPortrait ? '(FREE)' : ''}\n` : '') +
             (framing ? `- Professional Framing: ₹${framingCostOriginal} ${hasFreeFraming ? '(FREE)' : ''}\n` : '') +
             `- Protective Packaging: ₹${packagingCostOriginal} ${hasFreePackaging ? '(FREE)' : ''}\n` +
             (rushFee > 0 ? `- Artist Rush Fee (15–19 Days): ₹${rushFee}\n` : '') +
@@ -543,7 +551,8 @@ export async function POST(request: NextRequest) {
                 number_of_people: number_of_people,
                 detailed_background: !!detailed_background,
                 detailed_clothes: !!detailed_clothes,
-                timelapse_recording: !!timelapse_recording,
+                full_portrait: isFullPortrait,
+                timelapse_recording: false,
                 framing: !!framing,
                 consent: !!consent,
                 address: address,
@@ -661,7 +670,7 @@ export async function POST(request: NextRequest) {
                             <p style="margin:6px 0;"><strong>People:</strong> ${number_of_people}</p>
                             ${detailed_background ? `<p style="margin:6px 0;"><strong>Add-on:</strong> Detailed Background (+₹${backgroundCostOriginal})</p>` : ''}
                             ${detailed_clothes ? `<p style="margin:6px 0;"><strong>Add-on:</strong> Detailed Clothes (+₹${clothesCostOriginal})</p>` : ''}
-                            ${timelapse_recording ? '<p style="margin:6px 0;"><strong>Add-on:</strong> Timelapse Recording (+₹500)</p>' : ''}
+                            ${isFullPortrait ? `<p style="margin:6px 0;"><strong>Add-on:</strong> Full Portrait (+₹${fullPortraitCostOriginal})</p>` : ''}
                             
                             ${framing ? `
                             <div style="background:#fdf9f0;border:1px solid #eee1c1;border-radius:8px;padding:16px;margin:16px 0;">
@@ -720,7 +729,7 @@ export async function POST(request: NextRequest) {
                         ${baseDiscountAmount > 0 ? `<li style="margin-bottom: 5px; color: #059669;">Promo Discount: <strong>-₹${baseDiscountAmount}</strong></li>` : ''}
                         ${detailed_background ? `<li style="margin-bottom: 5px;">Detailed Background: <strong>${hasFreeBackground ? 'FREE' : `₹${backgroundCost}`}</strong></li>` : ''}
                         ${detailed_clothes ? `<li style="margin-bottom: 5px;">Detailed Clothes: <strong>₹${clothesCost}</strong></li>` : ''}
-                        ${timelapse_recording ? `<li style="margin-bottom: 5px;">Timelapse Recording: <strong>${hasFreeTimelapse ? 'FREE' : `₹${timelapseCost}`}</strong></li>` : ''}
+                        ${isFullPortrait ? `<li style="margin-bottom: 5px;">Full Portrait: <strong>${hasFreeFullPortrait ? 'FREE' : `₹${fullPortraitCost}`}</strong></li>` : ''}
                         ${framing ? `<li style="margin-bottom: 5px;">Professional Framing: <strong>${hasFreeFraming ? 'FREE' : `₹${framingCost}`}</strong></li>` : ''}
                         <li style="margin-bottom: 5px;">Protective Packaging: <strong>${hasFreePackaging ? 'FREE' : `₹${packagingCost}`}</strong></li>
                         ${rushFee > 0 ? `<li style="margin-bottom: 5px; color: #d97706; font-weight: bold;">Artist Rush Fee: <strong>+₹${rushFee}</strong></li>` : ''}

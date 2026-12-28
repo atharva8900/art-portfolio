@@ -59,6 +59,8 @@ export default function ClientDashboardPage() {
             extras_list: extras,
             discount_percent: commission.discount_percent || 0,
             detailed_background: extras.some(e => e.toLowerCase().includes('background')),
+            detailed_clothes: extras.some(e => e.toLowerCase().includes('clothes')),
+            full_portrait: extras.some(e => e.toLowerCase().includes('full portrait')),
             timelapse_recording: extras.some(e => e.toLowerCase().includes('timelapse')),
             framing: extras.some(e => e.toLowerCase().includes('fram')),
             base_price: commission.base_price,

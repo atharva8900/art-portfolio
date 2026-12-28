@@ -11,6 +11,7 @@ export const commissionSchema = z.object({
   address: z.string().min(10, "Address is too short").max(500, "Address is too long").trim(),
   detailed_background: z.boolean().optional(),
   detailed_clothes: z.boolean().optional(),
+  full_portrait: z.boolean().optional(),
   timelapse_recording: z.boolean().optional(),
   framing: z.boolean().optional(),
   consent: z.boolean().optional(),
@@ -64,6 +65,7 @@ export const adminStatusUpdateSchema = z.object({
   promotion_codes: z.array(z.string()).max(3, "Maximum 3 promo codes allowed").optional(),
   detailed_background: z.boolean().optional(),
   detailed_clothes: z.boolean().optional(),
+  full_portrait: z.boolean().optional(),
   timelapse_recording: z.boolean().optional(),
   framing: z.boolean().optional(),
 });

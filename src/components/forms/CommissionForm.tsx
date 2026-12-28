@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Loader2, CheckCircle, Plus, Minus, Lock, Instagram, Clock, Palette, Truck, Hourglass, Info, ChevronDown, Check, Flame, Sparkles, Frame, X, ShieldAlert } from 'lucide-react';
 
 import { calculatePortraitPrice, FRAMING_PRICES, calculatePackagingPrice } from '@/lib/utils/pricing';
-import { SIZE_RUSH_WINDOWS, formatLocalDate, parseLocalDate, getDateCategory, calculateDetailedBackgroundPrice, calculateDetailedClothesPrice } from '@/lib/utils/pricing-shared';
+import { SIZE_RUSH_WINDOWS, formatLocalDate, parseLocalDate, getDateCategory, calculateDetailedBackgroundPrice, calculateDetailedClothesPrice, calculateFullPortraitPrice, isFullPortraitAllowed } from '@/lib/utils/pricing-shared';
 import CommissionCalendar from '@/components/forms/CommissionCalendar';
 import { useSession } from 'next-auth/react';
 import { supabase } from '@/lib/supabase/client';
@@ -184,7 +184,7 @@ export default function CommissionForm() {
     const [referrerPhone, setReferrerPhone] = useState<string | null>(null);
     const [showBackgroundInfo, setShowBackgroundInfo] = useState(false);
     const [showClothesInfo, setShowClothesInfo] = useState(false);
-    const [showTimelapseInfo, setShowTimelapseInfo] = useState(false);
+    const [showFullPortraitInfo, setShowFullPortraitInfo] = useState(false);
     const [showFramingInfo, setShowFramingInfo] = useState(false);
     const [currentPrices, setCurrentPrices] = useState({ A5: '₹499', A4: '₹999', A3: '₹1999', A2: '₹3999' });
     const [selectedSize, setSelectedSize] = useState<string>('A5');
@@ -193,7 +193,7 @@ export default function CommissionForm() {
     const [userEmail, setUserEmail] = useState('');
     const [detailedBackground, setDetailedBackground] = useState(false);
     const [detailedClothes, setDetailedClothes] = useState(false);
-    const [timelapse, setTimelapse] = useState(false);
+    const [fullPortrait, setFullPortrait] = useState(false);
     const [framing, setFraming] = useState(false);
     const [consent, setConsent] = useState(false);
     const [frameConfig, setFrameConfig] = useState<FrameConfig | null>(null);
@@ -518,7 +518,9 @@ export default function CommissionForm() {
                 if (typeof fields.peopleCount === 'number' && fields.peopleCount >= 1) setPeopleCount(fields.peopleCount);
                 if (typeof fields.detailedBackground === 'boolean') setDetailedBackground(fields.detailedBackground);
                 if (typeof fields.detailedClothes === 'boolean') setDetailedClothes(fields.detailedClothes);
-                if (typeof fields.timelapse === 'boolean') setTimelapse(fields.timelapse);
+                if (typeof fields.fullPortrait === 'boolean') {
+                    setFullPortrait(fields.fullPortrait && isFullPortraitAllowed(fields.selectedSize || 'A5'));
+                }
                 if (typeof fields.framing === 'boolean') setFraming(fields.framing);
                 if (typeof fields.consent === 'boolean') setConsent(fields.consent);
                 if (fields.neededByDate) setNeededByDate(fields.neededByDate);
@@ -604,7 +606,7 @@ export default function CommissionForm() {
             peopleCount,
             detailedBackground,
             detailedClothes,
-            timelapse,
+            fullPortrait,
             framing,
             consent,
             neededByDate,
@@ -630,7 +632,7 @@ export default function CommissionForm() {
         peopleCount,
         detailedBackground,
         detailedClothes,
-        timelapse,
+        fullPortrait,
         framing,
         consent,
         neededByDate,
@@ -693,7 +695,7 @@ export default function CommissionForm() {
 
         // Apply Offer Discount on Base Price
         let hasFreeBackground = false;
-        let hasFreeTimelapse = false;
+        let hasFreeFullPortrait = false;
         let hasFreeFraming = false;
         let hasFreePackaging = false;
 
@@ -702,16 +704,17 @@ export default function CommissionForm() {
                 baseTotal = baseTotal * (1 - offer.discount_percent / 100);
             }
             if (offer?.free_extras?.background) hasFreeBackground = true;
-            if (offer?.free_extras?.timelapse) hasFreeTimelapse = true;
+            if (offer?.free_extras?.full_portrait) hasFreeFullPortrait = true;
             if (offer?.free_extras?.framing) hasFreeFraming = true;
             if (offer?.free_extras?.packaging) hasFreePackaging = true;
         }
 
         const portraitPriceOriginal = calculatePortraitPrice(basePrice, peopleCount, selectedSize as 'A5' | 'A4' | 'A3' | 'A2');
+        const fullPortraitActive = fullPortrait && isFullPortraitAllowed(selectedSize);
 
         const backgroundCost = (detailedBackground && !hasFreeBackground) ? calculateDetailedBackgroundPrice(basePrice) : 0;
         const clothesCost = detailedClothes ? calculateDetailedClothesPrice(portraitPriceOriginal) : 0;
-        const timelapseCost = (timelapse && !hasFreeTimelapse) ? 500 : 0;
+        const fullPortraitCost = (fullPortraitActive && !hasFreeFullPortrait) ? calculateFullPortraitPrice(portraitPriceOriginal) : 0;
         const framingCost = (framing && !hasFreeFraming) ? FRAMING_PRICES[selectedSize as 'A5' | 'A4' | 'A3' | 'A2'] : 0;
         const packagingCost = hasFreePackaging ? 0 : calculatePackagingPrice(selectedSize as 'A5' | 'A4' | 'A3' | 'A2', framing);
 
@@ -738,21 +741,28 @@ export default function CommissionForm() {
         setIsRushOrder(rushActive);
 
         // Note: Delivery is usually handled in shipping, but if free_extras.delivery is true, that's a bonus
-        const total = baseTotal + backgroundCost + clothesCost + timelapseCost + framingCost + packagingCost + computedRushFee;
+        const total = baseTotal + backgroundCost + clothesCost + fullPortraitCost + framingCost + packagingCost + computedRushFee;
 
         // Calculate original total (without any discounts)
         const originalBaseTotal = portraitPriceOriginal;
         const originalBackgroundCost = detailedBackground ? calculateDetailedBackgroundPrice(basePrice) : 0;
         const originalClothesCost = detailedClothes ? calculateDetailedClothesPrice(portraitPriceOriginal) : 0;
-        const originalTimelapseCost = timelapse ? 500 : 0;
+        const originalFullPortraitCost = fullPortraitActive ? calculateFullPortraitPrice(portraitPriceOriginal) : 0;
         const originalFramingCost = framing ? FRAMING_PRICES[selectedSize as 'A5' | 'A4' | 'A3' | 'A2'] : 0;
         const originalPackagingCost = calculatePackagingPrice(selectedSize as 'A5' | 'A4' | 'A3' | 'A2', framing);
-        const originalTotal = originalBaseTotal + originalBackgroundCost + originalClothesCost + originalTimelapseCost + originalFramingCost + originalPackagingCost + computedRushFee;
+        const originalTotal = originalBaseTotal + originalBackgroundCost + originalClothesCost + originalFullPortraitCost + originalFramingCost + originalPackagingCost + computedRushFee;
 
         setEstimatedTotal(Math.round(total));
         setOriginalTotalValue(Math.round(originalTotal));
         setTotalSavings(Math.round(originalTotal - total));
-    }, [selectedSize, peopleCount, currentPrices, detailedBackground, detailedClothes, timelapse, framing, offers, neededByDate, queueStartDate]);
+    }, [selectedSize, peopleCount, currentPrices, detailedBackground, detailedClothes, fullPortrait, framing, offers, neededByDate, queueStartDate]);
+
+    // Safety reset: Full Portrait is not available on A5 paper
+    useEffect(() => {
+        if (!isFullPortraitAllowed(selectedSize) && fullPortrait) {
+            setFullPortrait(false);
+        }
+    }, [selectedSize, fullPortrait]);
 
     // Clear selected deadline if switching paper size (or queue start) makes it invalid
     useEffect(() => {
@@ -981,7 +991,7 @@ export default function CommissionForm() {
                     promo_ids: offers.filter(o => o !== null).map(o => o.id),
                     detailed_background: detailedBackground,
                     detailed_clothes: detailedClothes,
-                    timelapse_recording: timelapse,
+                    full_portrait: fullPortrait && isFullPortraitAllowed(selectedSize),
                     framing: framing,
                     consent: consent,
                     frame_style: frameConfig?.frameStyle ?? null,
@@ -1126,7 +1136,7 @@ export default function CommissionForm() {
                             promo_ids: offers.filter(o => o !== null).map(o => o.id),
                             detailed_background: detailedBackground,
                             detailed_clothes: detailedClothes,
-                            timelapse_recording: timelapse,
+                            full_portrait: fullPortrait && isFullPortraitAllowed(selectedSize),
                             framing: framing,
                             consent: consent,
                             frame_style: frameConfig?.frameStyle ?? null,
@@ -1533,7 +1543,7 @@ export default function CommissionForm() {
                                                     <div key={`${o.id}-${key}`} className="flex items-center gap-2 bg-accent/10 px-4 py-1.5 rounded-full border border-accent/20">
                                                         <Check size={12} className="text-accent" />
                                                         <span className="text-[10px] uppercase font-bold tracking-widest text-accent">
-                                                            Free {key} {(key === 'delivery' && (o.only_india_delivery || (o as unknown as { delivery_restricted?: boolean }).delivery_restricted)) && '(India Only)'}
+                                                            Free {key.replace(/_/g, ' ')} {(key === 'delivery' && (o.only_india_delivery || (o as unknown as { delivery_restricted?: boolean }).delivery_restricted)) && '(India Only)'}
                                                         </span>
                                                     </div>
                                                 ))
@@ -1970,56 +1980,91 @@ export default function CommissionForm() {
                                             </div>
                                         </label>
 
-                                        {/* 3. Timelapse Recording */}
-                                        <label htmlFor="timelapse_recording" className={`
-                                        flex items-center p-4 border rounded-md cursor-pointer transition-all
-                                        ${timelapse ? 'bg-foreground/10 border-accent' : 'bg-surface border-foreground/10 hover:border-foreground/30'}
-                                    `}>
-                                            <input
-                                                id="timelapse_recording"
-                                                type="checkbox"
-                                                className="hidden"
-                                                checked={timelapse}
-                                                onChange={(e) => setTimelapse(e.target.checked)}
-                                            />
-                                            <div className={`w-5 h-5 rounded-full border flex items-center justify-center mr-3 transition-all ${timelapse ? 'border-foreground bg-foreground text-background shadow-lg' : 'border-neutral-500'}`}>
-                                                {timelapse && <CheckCircle size={14} className="stroke-[3px]" />}
-                                            </div>
-                                            <div className="flex flex-col flex-1">
-                                                <div className="flex items-center justify-between">
-                                                    <span className="text-foreground">
-                                                        Timelapse Recording {offers.some(o => o?.free_extras?.timelapse) ? <span className="text-accent font-bold ml-1">(FREE)</span> : <span className="text-neutral-500 ml-1">(+₹500)</span>}
-                                                    </span>
-                                                    <div className="relative group ml-2">
-                                                        <button
-                                                            type="button"
-                                                            className="text-neutral-400 hover:text-foreground focus:outline-none"
-                                                            onClick={(e) => {
-                                                                e.preventDefault();
-                                                                setShowTimelapseInfo(!showTimelapseInfo);
-                                                            }}
-                                                            aria-label="More information about timelapse recording"
-                                                        >
-                                                            <Info size={16} />
-                                                        </button>
-                                                        {/* Desktop Tooltip */}
-                                                        <div className="absolute hidden lg:group-hover:block bottom-full left-1/2 -translate-x-1/2 mb-2 w-64 bg-surface border border-foreground/10 text-foreground text-xs p-3 rounded-lg shadow-xl z-20 pointer-events-none">
-                                                            A high-quality, edited video of your portrait coming to life from start to finish. Perfect for sharing on social media or as a keepsake!
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                                {/* Mobile Expandable Text */}
-                                                <motion.div
-                                                    initial={false}
-                                                    animate={{ height: showTimelapseInfo ? 'auto' : 0, opacity: showTimelapseInfo ? 1 : 0 }}
-                                                    className="overflow-hidden lg:hidden"
+                                        {/* 3. Full Portrait */}
+                                        {(() => {
+                                            const fullAllowed = isFullPortraitAllowed(selectedSize);
+                                            const portraitAmt = calculatePortraitPrice(
+                                                parseInt((currentPrices[selectedSize as keyof typeof currentPrices] || '0').replace(/[^0-9]/g, ''), 10) || 0,
+                                                peopleCount,
+                                                selectedSize as 'A5' | 'A4' | 'A3' | 'A2'
+                                            );
+                                            const fullPortraitFee = calculateFullPortraitPrice(portraitAmt);
+                                            const hasFreeFullPortrait = offers.some(o => o?.free_extras?.full_portrait);
+                                            const checked = fullPortrait && fullAllowed;
+                                            return (
+                                                <label
+                                                    htmlFor="full_portrait"
+                                                    className={`flex items-center p-4 border rounded-md transition-all ${!fullAllowed
+                                                        ? 'opacity-50 cursor-not-allowed bg-surface/60 border-foreground/10'
+                                                        : checked
+                                                            ? 'bg-foreground/10 border-accent cursor-pointer'
+                                                            : 'bg-surface border-foreground/10 hover:border-foreground/30 cursor-pointer'
+                                                        }`}
                                                 >
-                                                    <p className="text-xs text-neutral-400 mt-2">
-                                                        A high-quality, edited video of your portrait coming to life from start to finish. Perfect for sharing on social media or as a keepsake!
-                                                    </p>
-                                                </motion.div>
-                                            </div>
-                                        </label>
+                                                    <input
+                                                        id="full_portrait"
+                                                        type="checkbox"
+                                                        className="hidden"
+                                                        disabled={!fullAllowed}
+                                                        checked={checked}
+                                                        onChange={(e) => {
+                                                            if (!fullAllowed) return;
+                                                            setFullPortrait(e.target.checked);
+                                                        }}
+                                                    />
+                                                    <div className={`w-5 h-5 rounded-full border flex items-center justify-center mr-3 shrink-0 transition-all ${checked ? 'border-foreground bg-foreground text-background shadow-lg' : 'border-neutral-500'}`}>
+                                                        {checked && <CheckCircle size={14} className="stroke-[3px]" />}
+                                                    </div>
+                                                    <div className="flex flex-col flex-1">
+                                                        <div className="flex items-center justify-between gap-2">
+                                                            <span className="text-foreground">
+                                                                Full Portrait{' '}
+                                                                {!fullAllowed ? (
+                                                                    <span className="text-xs text-neutral-500 ml-1">(A4/A3/A2 only)</span>
+                                                                ) : hasFreeFullPortrait ? (
+                                                                    <span className="text-accent font-bold ml-1">(FREE)</span>
+                                                                ) : (
+                                                                    <span className="text-neutral-500 ml-1">(+₹{fullPortraitFee.toLocaleString()})</span>
+                                                                )}
+                                                            </span>
+                                                            <div className="relative group ml-2 shrink-0">
+                                                                <button
+                                                                    type="button"
+                                                                    className="text-neutral-400 hover:text-foreground focus:outline-none"
+                                                                    onClick={(e) => {
+                                                                        e.preventDefault();
+                                                                        e.stopPropagation();
+                                                                        setShowFullPortraitInfo(!showFullPortraitInfo);
+                                                                    }}
+                                                                    aria-label="More information about full portrait framing"
+                                                                >
+                                                                    <Info size={16} />
+                                                                </button>
+                                                                {/* Desktop Tooltip */}
+                                                                <div className="absolute hidden lg:group-hover:block bottom-full left-1/2 -translate-x-1/2 mb-2 w-64 bg-surface border border-foreground/10 text-foreground text-xs p-3 rounded-lg shadow-xl z-20 pointer-events-none">
+                                                                    Extends your artwork from head-and-shoulders/chest-up to a full-figure portrait (0.5x portrait price). Available on A4, A3, and A2 paper.
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                        {!fullAllowed && (
+                                                            <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-1">
+                                                                Not available for A5 (too small for full-figure detail) - select A4, A3, or A2
+                                                            </p>
+                                                        )}
+                                                        {/* Mobile Expandable Text */}
+                                                        <motion.div
+                                                            initial={false}
+                                                            animate={{ height: showFullPortraitInfo ? 'auto' : 0, opacity: showFullPortraitInfo ? 1 : 0 }}
+                                                            className="overflow-hidden lg:hidden"
+                                                        >
+                                                            <p className="text-xs text-neutral-400 mt-2">
+                                                                Extends your artwork from head-and-shoulders/chest-up to a full-figure portrait (0.5x portrait price). Available on A4, A3, and A2 paper.
+                                                            </p>
+                                                        </motion.div>
+                                                    </div>
+                                                </label>
+                                            );
+                                        })()}
 
                                         {/* 4. Framing */}
                                         <label htmlFor="framing" className={`
@@ -2167,11 +2212,13 @@ export default function CommissionForm() {
                                         </span>
                                     </div>
                                 )}
-                                {timelapse && (
+                                {fullPortrait && isFullPortraitAllowed(selectedSize) && (
                                     <div className="flex justify-between">
-                                        <span className="text-neutral-400">+ Timelapse Recording</span>
-                                        <span className={`font-mono ${offers.some(o => o?.free_extras?.timelapse) ? 'text-accent font-bold' : 'text-foreground'}`}>
-                                            {offers.some(o => o?.free_extras?.timelapse) ? 'FREE' : '₹500'}
+                                        <span className="text-neutral-400">+ Full Portrait</span>
+                                        <span className={`font-mono ${offers.some(o => o?.free_extras?.full_portrait) ? 'text-accent font-bold' : 'text-foreground'}`}>
+                                            {offers.some(o => o?.free_extras?.full_portrait)
+                                                ? 'FREE'
+                                                : `₹${calculateFullPortraitPrice(calculatePortraitPrice(parseInt((currentPrices[selectedSize as keyof typeof currentPrices] || '0').replace(/[^0-9]/g, ''), 10) || 0, peopleCount, selectedSize as 'A5' | 'A4' | 'A3' | 'A2')).toLocaleString()}`}
                                         </span>
                                     </div>
                                 )}
@@ -2372,7 +2419,6 @@ export default function CommissionForm() {
                                 </div>
                                 <span className="text-sm text-foreground/90 font-medium transition-colors">
                                     I consent to having the completed drawing uploaded to the artist&apos;s Instagram page.
-                                    <span className="block text-xs mt-1 text-neutral-500 dark:text-neutral-400 font-normal">(Note: Timelapse recordings, if selected, are kept private and sent only to you unless explicit permission is granted.)</span>
                                 </span>
                             </label>
                         </div>

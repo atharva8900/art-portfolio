@@ -380,8 +380,8 @@ export default function ReferralGenerator() {
                                         <h4 className="text-foreground font-bold mb-2">Sharing</h4>
                                         <ul className="space-y-1 pl-5 list-disc">
                                             <li>You can share your referral link with unlimited people.</li>
-                                            <li>Referrers earn 20% commission on the <strong>Artwork Price</strong> (Base Price + Detailed Background).</li>
-                                            <li>Timelapse, delivery, and framing charges are excluded from commission calculation.</li>
+                                            <li>Referrers earn 20% commission on the <strong>Artwork Price</strong> (Base Price + Detailed Background + Detailed Clothes + Full Portrait).</li>
+                                            <li>Delivery, framing, protective packaging, and rush fees are excluded from commission calculation.</li>
                                         </ul>
                                     </div>
 

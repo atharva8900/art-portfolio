@@ -43,6 +43,8 @@ interface CommissionData {
     extras_total?: number;
     rush_fee?: number;
     detailed_background?: boolean;
+    detailed_clothes?: boolean;
+    full_portrait?: boolean;
     timelapse_recording?: boolean;
     razorpay_payment_link_url?: string;
     payment_status?: 'pending' | 'deposit_paid' | 'fully_paid' | 'reservation_paid';
@@ -155,7 +157,7 @@ export default function AdminCommissionsPage() {
 
     const toggleExpand = (id: string) => setExpandedId(prev => prev === id ? null : id);
 
-    const toggleAddOn = async (commissionId: string, addOnKey: 'detailed_background' | 'detailed_clothes' | 'timelapse_recording' | 'framing', currentValue: boolean) => {
+    const toggleAddOn = async (commissionId: string, addOnKey: 'detailed_background' | 'detailed_clothes' | 'full_portrait' | 'timelapse_recording' | 'framing', currentValue: boolean) => {
         setUpdatingId(commissionId);
         try {
             const res = await fetch('/api/admin/commissions', {
@@ -1184,26 +1186,50 @@ export default function AdminCommissionsPage() {
                                                                                 <span className="text-[10px] opacity-75 font-mono">1.5x Size</span>
                                                                             </button>
 
-                                                                            {/* Timelapse Recording */}
+                                                                            {/* Full Portrait */}
                                                                             <button
                                                                                 type="button"
                                                                                 onClick={(e) => {
                                                                                     e.stopPropagation();
-                                                                                    toggleAddOn(commission.id, 'timelapse_recording', !!(commission as CommissionData & { timelapse_recording?: boolean }).timelapse_recording);
+                                                                                    if (commission.size === 'A5') return;
+                                                                                    toggleAddOn(commission.id, 'full_portrait', !!commission.full_portrait);
                                                                                 }}
-                                                                                disabled={updatingId === commission.id}
-                                                                                className={`w-full text-left px-2.5 py-1.5 rounded-md border text-xs font-medium transition-all flex items-center justify-between cursor-pointer ${
-                                                                                    (commission as CommissionData & { timelapse_recording?: boolean }).timelapse_recording
-                                                                                        ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20'
-                                                                                        : 'bg-surface border-foreground/10 text-neutral-400 hover:border-foreground/25 hover:text-foreground'
+                                                                                disabled={updatingId === commission.id || commission.size === 'A5'}
+                                                                                className={`w-full text-left px-2.5 py-1.5 rounded-md border text-xs font-medium transition-all flex items-center justify-between ${
+                                                                                    commission.size === 'A5'
+                                                                                        ? 'opacity-50 cursor-not-allowed bg-surface border-foreground/10 text-neutral-500'
+                                                                                        : commission.full_portrait
+                                                                                            ? 'cursor-pointer bg-emerald-500/10 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20'
+                                                                                            : 'cursor-pointer bg-surface border-foreground/10 text-neutral-400 hover:border-foreground/25 hover:text-foreground'
                                                                                 }`}
-                                                                                title="Click to toggle Timelapse Recording (+₹500)"
+                                                                                title={commission.size === 'A5' ? 'Full Portrait is unavailable on A5 paper' : 'Click to toggle Full Portrait (0.5x Portrait Price)'}
                                                                             >
                                                                                 <span className="flex items-center gap-1.5">
-                                                                                    {(commission as CommissionData & { timelapse_recording?: boolean }).timelapse_recording ? '✓' : '○'} Timelapse
+                                                                                    {commission.full_portrait ? '✓' : '○'} Full Portrait
                                                                                 </span>
-                                                                                <span className="text-[10px] opacity-75 font-mono">+₹500</span>
+                                                                                <span className="text-[10px] opacity-75 font-mono">
+                                                                                    {commission.size === 'A5' ? 'N/A (A5)' : '0.5x Size'}
+                                                                                </span>
                                                                             </button>
+
+                                                                            {/* Legacy Timelapse Recording (only shown on historical orders that opted in) */}
+                                                                            {commission.timelapse_recording && (
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={(e) => {
+                                                                                        e.stopPropagation();
+                                                                                        toggleAddOn(commission.id, 'timelapse_recording', !!commission.timelapse_recording);
+                                                                                    }}
+                                                                                    disabled={updatingId === commission.id}
+                                                                                    className="w-full text-left px-2.5 py-1.5 rounded-md border text-xs font-medium transition-all flex items-center justify-between cursor-pointer bg-amber-500/10 border-amber-500/30 text-amber-400 hover:bg-amber-500/20"
+                                                                                    title="Legacy Timelapse Recording (+₹500)"
+                                                                                >
+                                                                                    <span className="flex items-center gap-1.5">
+                                                                                        ✓ Legacy Timelapse
+                                                                                    </span>
+                                                                                    <span className="text-[10px] opacity-75 font-mono">+₹500</span>
+                                                                                </button>
+                                                                            )}
 
                                                                             {/* Framing Status */}
                                                                             {(commission as CommissionData & { framing?: boolean }).framing && (

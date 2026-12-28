@@ -25,6 +25,8 @@ export interface Commission {
     size: string;
     number_of_people: number;
     detailed_background?: boolean;
+    detailed_clothes?: boolean;
+    full_portrait?: boolean;
     timelapse_recording?: boolean;
     address: string;
     notes?: string;

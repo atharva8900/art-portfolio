@@ -228,15 +228,23 @@ export async function PATCH(request: NextRequest) {
         if (
             result.data.detailed_background !== undefined ||
             result.data.detailed_clothes !== undefined ||
+            result.data.full_portrait !== undefined ||
             result.data.timelapse_recording !== undefined ||
             result.data.framing !== undefined
         ) {
             const { supabaseAdmin } = await import('@/lib/supabase/admin');
             const { getPriceForSize, calculatePortraitPrice, FRAMING_PRICES, calculatePackagingPrice } = await import('@/lib/utils/pricing');
-            const { calculateDetailedBackgroundPrice, calculateDetailedClothesPrice } = await import('@/lib/utils/pricing-shared');
+            const { calculateDetailedBackgroundPrice, calculateDetailedClothesPrice, calculateFullPortraitPrice, isFullPortraitAllowed } = await import('@/lib/utils/pricing-shared');
             const { getAllOffers } = await import('@/lib/db/offers');
 
             const size = (existingCommission.size as 'A5' | 'A4' | 'A3' | 'A2') || 'A5';
+            if (result.data.full_portrait === true && !isFullPortraitAllowed(size)) {
+                return NextResponse.json(
+                    { error: 'Full Portrait is not available for A5 paper size.' },
+                    { status: 400 }
+                );
+            }
+
             const peopleCount = Number(existingCommission.number_of_people) || 1;
             const basePriceStr = await getPriceForSize(size);
             const basePriceForOne = basePriceStr ? parseInt(basePriceStr.replace(/[^0-9]/g, ''), 10) : 0;
@@ -248,11 +256,13 @@ export async function PATCH(request: NextRequest) {
             const appliedOffers = promoIds.map(pid => allOffers.find(o => o.id === pid)).filter(Boolean);
 
             let hasFreeBackground = false;
+            let hasFreeFullPortrait = false;
             let hasFreeTimelapse = false;
             let hasFreeFraming = false;
             let hasFreePackaging = false;
             for (const offer of appliedOffers) {
                 if (offer?.free_extras?.background) hasFreeBackground = true;
+                if (offer?.free_extras?.full_portrait) hasFreeFullPortrait = true;
                 if (offer?.free_extras?.timelapse) hasFreeTimelapse = true;
                 if (offer?.free_extras?.framing) hasFreeFraming = true;
                 if (offer?.free_extras?.packaging) hasFreePackaging = true;
@@ -266,6 +276,10 @@ export async function PATCH(request: NextRequest) {
                 ? result.data.detailed_clothes
                 : !!existingCommission.detailed_clothes;
 
+            const newFullPortrait = result.data.full_portrait !== undefined
+                ? (result.data.full_portrait && isFullPortraitAllowed(size))
+                : !!existingCommission.full_portrait;
+
             const newTimelapse = result.data.timelapse_recording !== undefined
                 ? result.data.timelapse_recording
                 : !!existingCommission.timelapse_recording;
@@ -276,20 +290,22 @@ export async function PATCH(request: NextRequest) {
 
             const backgroundCost = (newDetailedBackground && !hasFreeBackground) ? calculateDetailedBackgroundPrice(basePriceForOne) : 0;
             const clothesCost = newDetailedClothes ? calculateDetailedClothesPrice(totalBasePriceOriginal) : 0;
+            const fullPortraitCost = (newFullPortrait && !hasFreeFullPortrait) ? calculateFullPortraitPrice(totalBasePriceOriginal) : 0;
             const timelapseCost = (newTimelapse && !hasFreeTimelapse) ? 500 : 0;
             const framingCost = (newFraming && !hasFreeFraming) ? FRAMING_PRICES[size] : 0;
             const packagingCost = hasFreePackaging ? 0 : calculatePackagingPrice(size, newFraming);
             const rushFee = existingCommission.rush_fee || 0;
 
-            const newExtrasTotal = backgroundCost + clothesCost + timelapseCost + framingCost + packagingCost + rushFee;
-            const commissionableAmount = (existingCommission.base_price || totalBasePriceOriginal) + backgroundCost + clothesCost;
-            const newReferralAmount = existingCommission.referral_code ? (commissionableAmount * 0.20) : (existingCommission.commission_amount || 0);
+            const newExtrasTotal = backgroundCost + clothesCost + fullPortraitCost + timelapseCost + framingCost + packagingCost + rushFee;
+            const commissionableAmount = (existingCommission.base_price || totalBasePriceOriginal) + backgroundCost + clothesCost + fullPortraitCost;
+            const newReferralAmount = existingCommission.referral_code ? Math.round(commissionableAmount * 0.20) : (existingCommission.commission_amount || 0);
 
             const { data, error } = await supabaseAdmin
                 .from('commissions')
                 .update({
                     detailed_background: newDetailedBackground,
                     detailed_clothes: newDetailedClothes,
+                    full_portrait: newFullPortrait,
                     timelapse_recording: newTimelapse,
                     framing: newFraming,
                     extras_total: newExtrasTotal,

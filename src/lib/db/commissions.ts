@@ -10,6 +10,7 @@ export interface CommissionData {
     number_of_people: string;
     detailed_background?: boolean;
     detailed_clothes?: boolean;
+    full_portrait?: boolean;
     timelapse_recording?: boolean;
     framing?: boolean;
     consent?: boolean;
@@ -85,6 +86,7 @@ export async function saveCommission(commission: CommissionData): Promise<void> 
         number_of_people,
         detailed_background,
         detailed_clothes,
+        full_portrait,
         timelapse_recording,
         framing,
         consent,
@@ -129,6 +131,7 @@ export async function saveCommission(commission: CommissionData): Promise<void> 
         number_of_people,
         detailed_background: !!detailed_background,
         detailed_clothes: !!detailed_clothes,
+        full_portrait: !!full_portrait,
         timelapse_recording: !!timelapse_recording,
         framing: !!framing,
         consent: !!consent,
@@ -509,6 +512,7 @@ export async function updateCommissionAddOns(
     addOns: {
         detailed_background?: boolean;
         detailed_clothes?: boolean;
+        full_portrait?: boolean;
         timelapse_recording?: boolean;
         framing?: boolean;
         extras_total?: number;

@@ -155,6 +155,7 @@ export async function POST(req: Request) {
     - A2 Size: ₹3999 (Grand portrait - Best for group portraits) | Regular: ₹5999
         - Group Portraits: A4, A3 & A2 get a 50% discount for every additional face. A5 is charged at base price per person.
     - Detailed backgrounds: 2x the portrait base price (and detailed clothing: 1x portrait price).
+    - Full Portrait (full-figure framing instead of chest-up): 0.5x the portrait price, available only on A4, A3, and A2 paper (not available on A5). Timelapse Recording is no longer offered as an add-on.
     - Framing: Custom framing available (A5: ₹400, A4: ₹500, A3: ₹600, A2: ₹800).
     - **NON-NEGOTIABLE:** All prices are fixed and strictly non-negotiable. Do not offer custom price discounts or bargain.
     
